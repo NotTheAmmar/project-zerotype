@@ -11,6 +11,7 @@ import '../config/constants.dart';
 import '../models/craft_attributes.dart';
 import '../models/pricing_corridor.dart';
 import '../models/catalog_item.dart';
+import '../models/system2_models.dart';
 import 'bhashini_service.dart';
 
 /// Response from the catalog processing pipeline.
@@ -46,6 +47,8 @@ class CatalogProcessResult {
   final String? audioReadbackPath;
   final int? spokenPrice;
   final int? spokenQuantity;
+  final String? catalogId;
+  final System2StatusResult? system2Result;
 
   const CatalogProcessResult({
     this.titleEn,
@@ -63,6 +66,8 @@ class CatalogProcessResult {
     this.audioReadbackPath,
     this.spokenPrice,
     this.spokenQuantity,
+    this.catalogId,
+    this.system2Result,
   });
 
   CatalogProcessResult copyWith({
@@ -70,6 +75,8 @@ class CatalogProcessResult {
     Map<String, String>? localizedDescriptions,
     List<String>? rawGalleryImages,
     List<String>? galleryImages,
+    String? catalogId,
+    System2StatusResult? system2Result,
   }) {
     return CatalogProcessResult(
       titleEn: titleEn,
@@ -88,6 +95,8 @@ class CatalogProcessResult {
       audioReadbackPath: audioReadbackPath,
       spokenPrice: spokenPrice,
       spokenQuantity: spokenQuantity,
+      catalogId: catalogId ?? this.catalogId,
+      system2Result: system2Result ?? this.system2Result,
     );
   }
 }
@@ -161,6 +170,22 @@ abstract class ApiService {
     String sourcePathOrUrl, {
     String? catalogId,
     String imageType = 'studio',
+  });
+
+  /// Queues System 2 Visual Catalog Intelligence analysis on Kaggle GPU 1.
+  Future<bool> triggerSystem2Analysis({
+    required String productId,
+    bool force = false,
+    bool translateHomeDecorForGateway = false,
+  });
+
+  /// Fetches current System 2 job status, MCQs, seals, and duplicate matches.
+  Future<System2StatusResult?> getSystem2Status(String productId);
+
+  /// Submits seller MCQ confirmations/answers for [productId] and returns updated status.
+  Future<System2StatusResult?> submitSystem2McqAnswers({
+    required String productId,
+    required Map<String, dynamic> answers,
   });
 
   factory ApiService() => LiveApiService();
@@ -312,6 +337,122 @@ class MockApiService implements ApiService {
       rawGalleryImages: galleryImagePaths ?? const [],
       audioReadbackPath: null,
       spokenQuantity: 1,
+      catalogId: catalogId ?? 'mock_cat_001',
+      system2Result: _mockCompletedSystem2(catalogId ?? 'mock_cat_001'),
+    );
+  }
+
+  static System2StatusResult _mockCompletedSystem2(
+    String productId, {
+    List<String> needsReview = const ['materials[0].material_name'],
+    Map<String, dynamic> catalogSpecs = const {},
+  }) {
+    return System2StatusResult(
+      productId: productId,
+      status: 'completed',
+      exportDomainCode: 'ONDC:RET16',
+      needsSellerReview: needsReview,
+      verificationQuestions: const [
+        System2Mcq(
+          questionId: 'verify_primary_material',
+          targetField: 'materials[0].material_name',
+          purpose: 'verify_prediction',
+          questionText:
+              'Confirm the primary material / purity of this Terracotta Diya:',
+          options: [
+            System2McqOption(
+              optionId: 'opt_0',
+              label: 'Terracotta Clay',
+              value: 'Terracotta Clay',
+              isModelPrediction: true,
+            ),
+            System2McqOption(
+              optionId: 'opt_1',
+              label: 'Glazed Ceramic',
+              value: 'Glazed Ceramic',
+            ),
+            System2McqOption(
+              optionId: 'opt_2',
+              label: 'Stoneware Clay',
+              value: 'Stoneware Clay',
+            ),
+          ],
+          defaultOptionId: 'opt_0',
+        ),
+        System2Mcq(
+          questionId: 'decor_dimensions',
+          targetField: 'catalog_specs.dimensions',
+          purpose: 'complete_catalog',
+          questionText:
+              'Approximate height / overall size of this Terracotta Diya:',
+          options: [
+            System2McqOption(
+              optionId: 'opt_0',
+              label: 'Compact (< 6 in)',
+              value: 'Compact (< 6 in)',
+            ),
+            System2McqOption(
+              optionId: 'opt_1',
+              label: 'Medium Tabletop (6 - 12 in)',
+              value: 'Medium Tabletop (6 - 12 in)',
+            ),
+            System2McqOption(
+              optionId: 'opt_2',
+              label: 'Large (12 - 20 in)',
+              value: 'Large (12 - 20 in)',
+            ),
+          ],
+          defaultOptionId: 'opt_0',
+        ),
+      ],
+      catalogSpecs: catalogSpecs,
+      result: const {
+        'product_id': 'mock_cat_001',
+        'product_identity': {
+          'apparent_product': 'Earthen Diya',
+          'catalog_title_en': 'Handcrafted Terracotta Earthen Diya Set',
+          'description_en':
+              'Sun-dried natural terracotta clay diyas shaped by traditional potter wheel craft.',
+        },
+        'ondc_taxonomy': {
+          'domain_code': 'ONDC:RET16',
+          'category': 'Pottery & Claycraft',
+          'subcategory': 'Terracotta Diya',
+          'generic_name': 'Earthen Diya',
+        },
+        'pattern_and_craft': {
+          'craft_techniques': ['wheel_thrown', 'hand_painted'],
+        },
+        'text_and_seals': {
+          'certification_seals': ['GI Tag'],
+        },
+      },
+    );
+  }
+
+  @override
+  Future<bool> triggerSystem2Analysis({
+    required String productId,
+    bool force = false,
+    bool translateHomeDecorForGateway = false,
+  }) async => true;
+
+  @override
+  Future<System2StatusResult?> getSystem2Status(String productId) async {
+    await Future.delayed(const Duration(milliseconds: 100));
+    return _mockCompletedSystem2(productId);
+  }
+
+  @override
+  Future<System2StatusResult?> submitSystem2McqAnswers({
+    required String productId,
+    required Map<String, dynamic> answers,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 120));
+    return _mockCompletedSystem2(
+      productId,
+      needsReview: const [],
+      catalogSpecs: Map<String, dynamic>.from(answers),
     );
   }
 
@@ -505,7 +646,7 @@ class LiveApiService implements ApiService {
       'description_en': item.descriptionEn ?? '',
       'description_hi': item.descriptionHi ?? '',
       'craft_category': item.craftAttributes?.category ?? 'Handloom Silk',
-      'category_id': 'ONDC:RET12',
+      'category_id': item.craftAttributes?.categoryId ?? 'ONDC:RET12',
       'materials': item.craftAttributes?.materials ?? [],
       'dimensions': item.craftAttributes?.dimensions ?? '1 unit',
       'weight': item.craftAttributes?.weight,
@@ -523,6 +664,9 @@ class LiveApiService implements ApiService {
       'available_qty': availableQuantity,
       'localized_titles': item.localizedTitles,
       'localized_descriptions': item.localizedDescriptions,
+      'needs_seller_review': item.needsSellerReview,
+      'certification_seals': item.certificationSeals,
+      'craft_techniques': item.craftTechniques,
     };
   }
 
@@ -1331,6 +1475,7 @@ Artisan update instruction:
     onStageComplete?.call(0);
     String? liveStudioUrl;
     String? liveRawUrl;
+    Future<System2StatusResult?>? system2Future;
     final liveRawGalleryUrls = <String>[];
     final liveProcessedGalleryUrls = <String>[];
     final extraGallery = (galleryImagePaths ?? const <String>[])
@@ -1373,6 +1518,13 @@ Artisan update instruction:
           debugPrint(
             '[LiveApiService] Kaggle BiRefNet studio: $liveStudioUrl',
           );
+          if (liveStudioUrl != null &&
+              liveStudioUrl.isNotEmpty &&
+              catalogId != null &&
+              catalogId.isNotEmpty &&
+              _system2BaseUrl.isNotEmpty) {
+            system2Future = _pollSystem2UntilReady(catalogId);
+          }
         } catch (e) {
           debugPrint('[LiveApiService] BiRefNet processing error: $e');
         }
@@ -1502,6 +1654,15 @@ Artisan update instruction:
       );
     }
 
+    if (system2Future != null) {
+      final s2Result = await system2Future;
+      result = mergeSystem2IntoProcessResult(
+        result,
+        catalogId: catalogId,
+        system2: s2Result,
+      );
+    }
+
     // Populate localizedTitles & localizedDescriptions for selected languages
     final locTitles = <String, String>{
       if (result.titleEn != null && result.titleEn!.isNotEmpty)
@@ -1557,7 +1718,194 @@ Artisan update instruction:
       localizedDescriptions: locDescs,
       rawGalleryImages: liveRawGalleryUrls,
       galleryImages: liveProcessedGalleryUrls,
+      catalogId: catalogId,
     );
+  }
+
+  /// Resolves active System 2 GPU server root (Kaggle GPU when configured, or
+  /// localhost dev BPP when pointing directly at local V3.0).
+  static String get _system2BaseUrl {
+    if (AppConstants.kaggleUrl.isNotEmpty) return AppConstants.kaggleUrl;
+    final bpp = AppConstants.bppBackendUrl;
+    if (bpp.contains('localhost') || bpp.contains('127.0.0.1')) return bpp;
+    return '';
+  }
+
+  /// Merges System 2 Visual Catalog Intelligence (title, description, ONDC
+  /// taxonomy, materials, seals, craft techniques, MCQs) onto [base] while
+  /// retaining spoken pricing and voice-extracted craft metadata.
+  static CatalogProcessResult mergeSystem2IntoProcessResult(
+    CatalogProcessResult base, {
+    String? catalogId,
+    System2StatusResult? system2,
+  }) {
+    if (system2 == null) {
+      return base.copyWith(catalogId: catalogId ?? base.catalogId);
+    }
+
+    final existingAttrs = base.craftAttributes;
+    final s2Materials = system2.materialNames;
+    final mergedAttrs =
+        existingAttrs?.copyWith(
+          category:
+              (system2.ondcCategory != null && system2.ondcCategory!.isNotEmpty)
+                  ? system2.ondcCategory
+                  : existingAttrs.category,
+          categoryId:
+              (system2.domainCode != null && system2.domainCode!.isNotEmpty)
+                  ? system2.domainCode
+                  : existingAttrs.categoryId,
+          materials: s2Materials.isNotEmpty ? s2Materials : existingAttrs.materials,
+          genericName:
+              (system2.apparentProduct != null &&
+                      system2.apparentProduct!.isNotEmpty)
+                  ? system2.apparentProduct
+                  : existingAttrs.genericName,
+        ) ??
+        CraftAttributes(
+          category: system2.ondcCategory ?? 'Handmade Craft',
+          categoryId: system2.domainCode ?? 'ONDC:RET12',
+          materials: s2Materials.isNotEmpty
+              ? s2Materials
+              : const ['Natural Artisan Materials'],
+          genericName: system2.apparentProduct,
+        );
+
+    return CatalogProcessResult(
+      titleEn: (system2.titleEn != null && system2.titleEn!.isNotEmpty)
+          ? system2.titleEn
+          : base.titleEn,
+      titleHi: base.titleHi,
+      descriptionEn:
+          (system2.descriptionEn != null && system2.descriptionEn!.isNotEmpty)
+              ? system2.descriptionEn
+              : base.descriptionEn,
+      descriptionHi: base.descriptionHi,
+      localizedTitles: base.localizedTitles,
+      localizedDescriptions: base.localizedDescriptions,
+      craftAttributes: mergedAttrs,
+      pricing: base.pricing,
+      studioImagePath: base.studioImagePath,
+      rawImagePath: base.rawImagePath,
+      rawGalleryImages: base.rawGalleryImages,
+      galleryImages: base.galleryImages,
+      audioReadbackPath: base.audioReadbackPath,
+      spokenPrice: base.spokenPrice,
+      spokenQuantity: base.spokenQuantity,
+      catalogId: catalogId ?? system2.productId,
+      system2Result: system2,
+    );
+  }
+
+  Future<System2StatusResult?> _pollSystem2UntilReady(
+    String productId, {
+    int maxAttempts = 8,
+    Duration pollInterval = const Duration(milliseconds: 1200),
+  }) async {
+    bool triggered = false;
+    for (int i = 0; i < maxAttempts; i++) {
+      final res = await getSystem2Status(productId);
+      if (res != null) {
+        if (res.isTerminal || i == maxAttempts - 1) return res;
+      } else if (!triggered) {
+        triggered = true;
+        await triggerSystem2Analysis(productId: productId);
+      }
+      await Future.delayed(pollInterval);
+    }
+    return null;
+  }
+
+  @override
+  Future<bool> triggerSystem2Analysis({
+    required String productId,
+    bool force = false,
+    bool translateHomeDecorForGateway = false,
+  }) async {
+    final baseUrl = _system2BaseUrl;
+    if (baseUrl.isEmpty || productId.isEmpty) return false;
+    try {
+      final uri = Uri.parse('$baseUrl/api/v1/system2/analyze');
+      final response = await http
+          .post(
+            uri,
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'bypass-tunnel-reminder': 'true',
+            },
+            body: jsonEncode({
+              'product_id': productId,
+              'force': force,
+              'run_duplicate_check': true,
+              'run_escalation': true,
+              'translate_home_decor_for_gateway': translateHomeDecorForGateway,
+            }),
+          )
+          .timeout(AppConstants.apiTimeout);
+      return response.statusCode == 200 || response.statusCode == 202;
+    } catch (e) {
+      debugPrint('[LiveApiService] triggerSystem2Analysis failed: $e');
+      return false;
+    }
+  }
+
+  @override
+  Future<System2StatusResult?> getSystem2Status(String productId) async {
+    final baseUrl = _system2BaseUrl;
+    if (baseUrl.isEmpty || productId.isEmpty) return null;
+    try {
+      final uri = Uri.parse('$baseUrl/api/v1/system2/status/$productId');
+      final response = await http
+          .get(
+            uri,
+            headers: const {
+              'Accept': 'application/json',
+              'bypass-tunnel-reminder': 'true',
+            },
+          )
+          .timeout(const Duration(seconds: 15));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        return System2StatusResult.fromJson(decoded);
+      }
+    } catch (e) {
+      debugPrint('[LiveApiService] getSystem2Status failed: $e');
+    }
+    return null;
+  }
+
+  @override
+  Future<System2StatusResult?> submitSystem2McqAnswers({
+    required String productId,
+    required Map<String, dynamic> answers,
+  }) async {
+    final baseUrl = _system2BaseUrl;
+    if (baseUrl.isEmpty || productId.isEmpty) return null;
+    try {
+      final uri = Uri.parse('$baseUrl/api/v1/system2/verify/$productId');
+      final response = await http
+          .post(
+            uri,
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'bypass-tunnel-reminder': 'true',
+            },
+            body: jsonEncode({'answers': answers}),
+          )
+          .timeout(AppConstants.apiTimeout);
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        return System2StatusResult.fromJson(decoded);
+      }
+      debugPrint(
+        '[LiveApiService] submitSystem2McqAnswers HTTP ${response.statusCode}: ${response.body}',
+      );
+    } catch (e) {
+      debugPrint('[LiveApiService] submitSystem2McqAnswers failed: $e');
+    }
+    return null;
   }
 
   CatalogProcessResult _buildFallbackProcessResult({

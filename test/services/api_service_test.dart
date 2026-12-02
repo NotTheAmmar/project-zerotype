@@ -141,5 +141,29 @@ void main() {
       expect(restored.galleryImages.length, equals(1));
       expect(restored.galleryImages.first, contains('/processed-craft-images/'));
     });
+
+    test('MockApiService returns and verifies System 2 MCQs', () async {
+      final service = MockApiService();
+      final result = await service.processCatalog(
+        imagePath: '/tmp/diya.jpg',
+        audioPath: '',
+      );
+
+      expect(result.catalogId, isNotNull);
+      expect(result.system2Result, isNotNull);
+      expect(result.system2Result!.isCompleted, isTrue);
+      expect(result.system2Result!.verificationQuestions, isNotEmpty);
+
+      final verified = await service.submitSystem2McqAnswers(
+        productId: result.catalogId!,
+        answers: {'verify_primary_material': 'Terracotta Clay'},
+      );
+      expect(verified, isNotNull);
+      expect(verified!.needsSellerReview, isEmpty);
+      expect(
+        verified.catalogSpecs['verify_primary_material'],
+        equals('Terracotta Clay'),
+      );
+    });
   });
 }

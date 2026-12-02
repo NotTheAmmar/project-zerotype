@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:project_zerotype/controllers/catalog_controller.dart';
 import 'package:project_zerotype/models/catalog_item.dart';
 import 'package:project_zerotype/models/pricing_corridor.dart';
+import 'package:project_zerotype/models/system2_models.dart';
 import 'package:project_zerotype/services/api_service.dart';
 import 'package:project_zerotype/services/audio_service.dart';
 import 'package:project_zerotype/services/bhashini_service.dart';
@@ -11,6 +12,7 @@ import 'package:project_zerotype/services/storage_service.dart';
 
 class FakeApiService implements ApiService {
   bool kaggleHealthy = false;
+  bool enableSystem2 = false;
   PricingCorridor? lastPublishedPricing;
   int draftSyncCalls = 0;
   int updateSyncCalls = 0;
@@ -49,6 +51,64 @@ class FakeApiService implements ApiService {
                 'https://example.com/processed-craft-images/${catalogId}_gallery_$i.jpg',
             ]
           : const [],
+      catalogId: catalogId,
+      system2Result: enableSystem2
+          ? System2StatusResult(
+              productId: catalogId ?? 's2_prod_001',
+              status: 'completed',
+              exportDomainCode: 'ONDC:RET12',
+              needsSellerReview: const ['materials[0].material_name'],
+              verificationQuestions: const [
+                System2Mcq(
+                  questionId: 'verify_primary_material',
+                  targetField: 'materials[0].material_name',
+                  purpose: 'verify_prediction',
+                  questionText: 'Confirm primary material:',
+                  options: [
+                    System2McqOption(
+                      optionId: 'opt_0',
+                      label: 'Chanderi Silk',
+                      value: 'Chanderi Silk',
+                      isModelPrediction: true,
+                    ),
+                    System2McqOption(
+                      optionId: 'opt_1',
+                      label: 'Art Silk',
+                      value: 'Art Silk',
+                    ),
+                  ],
+                  defaultOptionId: 'opt_0',
+                ),
+              ],
+              result: const {
+                'product_identity': {
+                  'apparent_product': 'Silk Shawl',
+                  'catalog_title_en': 'Handwoven Chanderi Silk Shawl',
+                  'description_en':
+                      'Pure handwoven Chanderi silk shawl with zari border.',
+                },
+                'ondc_taxonomy': {
+                  'domain_code': 'ONDC:RET12',
+                  'category': 'Sarees & Ethnic Shawls',
+                  'subcategory': 'Silk Shawl',
+                  'generic_name': 'Silk Shawl',
+                },
+                'materials': [
+                  {
+                    'material_name': 'Chanderi Silk',
+                    'material_family': 'Textile',
+                    'confidence': 0.72,
+                  },
+                ],
+                'pattern_and_craft': {
+                  'craft_techniques': ['zari_brocade'],
+                },
+                'text_and_seals': {
+                  'certification_seals': ['Silk Mark', 'Handloom Mark'],
+                },
+              },
+            )
+          : null,
     );
   }
 
@@ -145,6 +205,41 @@ class FakeApiService implements ApiService {
     kaggleProcessCalls++;
     return 'https://example.com/processed-craft-images/${catalogId}_$imageType.jpg';
   }
+
+  @override
+  Future<bool> triggerSystem2Analysis({
+    required String productId,
+    bool force = false,
+    bool translateHomeDecorForGateway = false,
+  }) async => true;
+
+  @override
+  Future<System2StatusResult?> getSystem2Status(String productId) async =>
+      System2StatusResult(
+        productId: productId,
+        status: 'completed',
+        exportDomainCode: 'ONDC:RET12',
+      );
+
+  @override
+  Future<System2StatusResult?> submitSystem2McqAnswers({
+    required String productId,
+    required Map<String, dynamic> answers,
+  }) async => System2StatusResult(
+        productId: productId,
+        status: 'completed',
+        exportDomainCode: 'ONDC:RET12',
+        needsSellerReview: const [],
+        catalogSpecs: Map<String, dynamic>.from(answers),
+        result: {
+          'materials': [
+            {
+              'material_name':
+                  answers['verify_primary_material']?.toString() ?? 'Chanderi Silk',
+            },
+          ],
+        },
+      );
 }
 
 class FakeBhashiniService extends BhashiniService {
@@ -543,6 +638,46 @@ void main() {
             (u) => u.contains('/processed-craft-images/'),
           ),
           isTrue,
+        );
+      },
+    );
+
+    test(
+      'System 2 enrichment hydrates seals, techniques, MCQs and clears review flags on submit',
+      () async {
+        apiService.kaggleHealthy = true;
+        apiService.enableSystem2 = true;
+
+        await controller.processCatalog(
+          imagePath: '/tmp/shawl.jpg',
+          audioPath: '/tmp/audio.wav',
+        );
+
+        final item = controller.currentItem!;
+        expect(item.titleEn, equals('Handwoven Chanderi Silk Shawl'));
+        expect(item.exportDomainCode, equals('ONDC:RET12'));
+        expect(
+          item.certificationSeals,
+          containsAll(['Silk Mark', 'Handloom Mark']),
+        );
+        expect(item.craftTechniques, contains('zari_brocade'));
+        expect(item.needsSellerReview, equals(['materials[0].material_name']));
+        expect(item.verificationQuestions.length, equals(1));
+
+        final ok = await controller.submitSystem2VerificationAnswers({
+          'verify_primary_material': 'Chanderi Silk',
+          'decor_dimensions': 'Medium Tabletop (6 - 12 in)',
+        });
+
+        expect(ok, isTrue);
+        expect(controller.currentItem!.needsSellerReview, isEmpty);
+        expect(
+          controller.currentItem!.craftAttributes?.materials,
+          contains('Chanderi Silk'),
+        );
+        expect(
+          controller.currentItem!.craftAttributes?.dimensions,
+          equals('Medium Tabletop (6 - 12 in)'),
         );
       },
     );

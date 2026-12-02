@@ -614,21 +614,24 @@ class _ExploreScreenState extends State<ExploreScreen> {
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
       child: Row(
         children: [
-          Text(
-            itemCount > 0
-                ? AppStrings.pair(
-                    context,
-                    en: 'Your Craft Listings',
-                    hi: 'आपकी शिल्प सूची',
-                  )
-                : AppStrings.pair(
-                    context,
-                    en: 'Craft Listings',
-                    hi: 'शिल्प सूची',
-                  ),
-            style: AppTextStyles.serifTitle().copyWith(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
+          Flexible(
+            child: Text(
+              itemCount > 0
+                  ? AppStrings.pair(
+                      context,
+                      en: 'Your Craft Listings',
+                      hi: 'आपकी शिल्प सूची',
+                    )
+                  : AppStrings.pair(
+                      context,
+                      en: 'Craft Listings',
+                      hi: 'शिल्प सूची',
+                    ),
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.serifTitle().copyWith(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           const SizedBox(width: 8),
