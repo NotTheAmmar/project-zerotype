@@ -19,6 +19,7 @@ import '../../services/api_service.dart';
 import '../../services/audio_service.dart';
 import '../../services/bhashini_service.dart';
 import '../widgets/bilingual_text.dart';
+import '../widgets/system2_verification_card.dart';
 
 class CatalogScreen extends StatefulWidget {
   const CatalogScreen({super.key});
@@ -383,6 +384,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
                             discountPercent,
                           ),
                           const SizedBox(height: 14),
+
+                          // 2b. System 2 Craft Intelligence & Quick Verification MCQs
+                          System2IntelligenceSection(
+                            item: item,
+                            isSubmitting: catalogCtrl.isVerifyingSystem2,
+                            isReadOnly: item.status == CatalogStatus.published,
+                            onRefreshStatus: () =>
+                                catalogCtrl.refreshSystem2Status(),
+                            onSubmitMcqs: (answers) => catalogCtrl
+                                .submitSystem2VerificationAnswers(answers),
+                          ),
 
                           // 3. About this craft Card
                           _buildAboutCraftCard(item, catalogCtrl),
@@ -2666,6 +2678,40 @@ class _CatalogScreenState extends State<CatalogScreen> {
               weightDimensions,
               rowIndex++ % 2 == 0,
             ),
+          if (item.certificationSeals.isNotEmpty)
+            _buildSpecRow(
+              AppStrings.pair(
+                context,
+                en: 'Certification Seals',
+                hi: 'प्रमाणन मुहर',
+              ),
+              item.certificationSeals.join(', '),
+              rowIndex++ % 2 == 0,
+            ),
+          if (attrs?.categoryId != null && attrs!.categoryId!.isNotEmpty)
+            _buildSpecRow(
+              AppStrings.pair(
+                context,
+                en: 'ONDC Domain',
+                hi: 'ONDC डोमेन',
+              ),
+              attrs.categoryId!,
+              rowIndex++ % 2 == 0,
+            ),
+          for (final entry in item.catalogSpecs.entries)
+            if (entry.value != null && entry.value.toString().trim().isNotEmpty)
+              _buildSpecRow(
+                entry.key
+                    .replaceAll('_', ' ')
+                    .split(' ')
+                    .where((w) => w.isNotEmpty)
+                    .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+                    .join(' '),
+                entry.value is List
+                    ? (entry.value as List).join(', ')
+                    : entry.value.toString(),
+                rowIndex++ % 2 == 0,
+              ),
         ],
       ),
     );

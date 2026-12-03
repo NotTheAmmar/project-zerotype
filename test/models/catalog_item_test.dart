@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:project_zerotype/models/catalog_item.dart';
 import 'package:project_zerotype/models/craft_attributes.dart';
 import 'package:project_zerotype/models/pricing_corridor.dart';
+import 'package:project_zerotype/models/system2_models.dart';
 
 void main() {
   group('CatalogItem Model Tests', () {
@@ -125,5 +126,62 @@ void main() {
         );
       },
     );
+
+    test('JSON round-trip retains System 2 intelligence and MCQs', () {
+      final item = CatalogItem(
+        id: 'sys2_round_trip',
+        createdAt: DateTime(2026, 12, 2),
+        titleEn: 'Copper Kalash Vessel',
+        system2Status: 'completed',
+        exportDomainCode: 'ONDC:RET16',
+        needsSellerReview: const ['materials[0].material_name'],
+        certificationSeals: const ['GI Tag'],
+        craftTechniques: const ['hand_hammered_mathar'],
+        catalogSpecs: const {'vessel_capacity_ml': '750 ml'},
+        duplicateMatches: const [
+          System2DuplicateMatch(
+            productId: 'other_kalash',
+            similarity: 0.91,
+            titleEn: 'Hammered Copper Kalash',
+          ),
+        ],
+        verificationQuestions: const [
+          System2Mcq(
+            questionId: 'verify_primary_material',
+            targetField: 'materials[0].material_name',
+            purpose: 'verify_prediction',
+            questionText: 'Confirm metal:',
+            options: [
+              System2McqOption(
+                optionId: 'opt_0',
+                label: 'Pure Copper',
+                value: 'Copper',
+                isModelPrediction: true,
+              ),
+              System2McqOption(
+                optionId: 'opt_1',
+                label: 'Brass',
+                value: 'Brass',
+              ),
+            ],
+            defaultOptionId: 'opt_0',
+          ),
+        ],
+      );
+
+      final restored = CatalogItem.fromJson(item.toJson());
+      expect(restored.system2Status, equals('completed'));
+      expect(restored.exportDomainCode, equals('ONDC:RET16'));
+      expect(restored.certificationSeals, equals(['GI Tag']));
+      expect(restored.craftTechniques, equals(['hand_hammered_mathar']));
+      expect(restored.needsSellerReview, equals(['materials[0].material_name']));
+      expect(restored.catalogSpecs['vessel_capacity_ml'], equals('750 ml'));
+      expect(restored.duplicateMatches.length, equals(1));
+      expect(restored.verificationQuestions.length, equals(1));
+      expect(
+        restored.verificationQuestions.first.options.first.isModelPrediction,
+        isTrue,
+      );
+    });
   });
 }

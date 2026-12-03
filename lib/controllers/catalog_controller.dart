@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../models/catalog_item.dart';
 import '../models/craft_attributes.dart';
 import '../models/pricing_corridor.dart';
+import '../models/system2_models.dart';
 import '../services/api_service.dart';
 import '../services/audio_service.dart';
 import '../services/bhashini_service.dart';
@@ -47,6 +48,8 @@ class CatalogController extends ChangeNotifier {
   bool _isPublishing = false;
   bool _publishSuccess = false;
   bool _isBackgroundSyncing = false;
+  bool _isVerifyingSystem2 = false;
+  bool _disposed = false;
   String? _errorMessage;
 
   ProcessingStage get stage => _stage;
@@ -59,6 +62,7 @@ class CatalogController extends ChangeNotifier {
   bool get isPublishing => _isPublishing;
   bool get publishSuccess => _publishSuccess;
   bool get isBackgroundSyncing => _isBackgroundSyncing;
+  bool get isVerifyingSystem2 => _isVerifyingSystem2;
   String? get errorMessage => _errorMessage;
 
   Future<void> loadSavedCatalogs() async {
@@ -93,6 +97,27 @@ class CatalogController extends ChangeNotifier {
               galleryImages: remote.galleryImages.isNotEmpty
                   ? remote.galleryImages
                   : localItem.galleryImages,
+              system2Status: remote.system2Status ?? localItem.system2Status,
+              exportDomainCode:
+                  remote.exportDomainCode ?? localItem.exportDomainCode,
+              needsSellerReview: remote.needsSellerReview.isNotEmpty
+                  ? remote.needsSellerReview
+                  : localItem.needsSellerReview,
+              certificationSeals: remote.certificationSeals.isNotEmpty
+                  ? remote.certificationSeals
+                  : localItem.certificationSeals,
+              craftTechniques: remote.craftTechniques.isNotEmpty
+                  ? remote.craftTechniques
+                  : localItem.craftTechniques,
+              verificationQuestions: remote.verificationQuestions.isNotEmpty
+                  ? remote.verificationQuestions
+                  : localItem.verificationQuestions,
+              duplicateMatches: remote.duplicateMatches.isNotEmpty
+                  ? remote.duplicateMatches
+                  : localItem.duplicateMatches,
+              catalogSpecs: remote.catalogSpecs.isNotEmpty
+                  ? remote.catalogSpecs
+                  : localItem.catalogSpecs,
             );
             _savedCatalogs[idx] = merged;
             await _storageService.saveCatalog(merged);
@@ -312,8 +337,13 @@ class CatalogController extends ChangeNotifier {
           ? result.rawGalleryImages
           : (galleryImagePaths ?? const <String>[]);
 
-      _currentItem = CatalogItem(
-        id: catalogId,
+      final effectiveCatalogId =
+          (result.catalogId != null && result.catalogId!.isNotEmpty)
+              ? result.catalogId!
+              : catalogId;
+
+      var builtItem = CatalogItem(
+        id: effectiveCatalogId,
         createdAt: DateTime.now(),
         rawImagePath: result.rawImagePath ?? imagePath,
         studioImagePath: result.studioImagePath,
@@ -331,6 +361,12 @@ class CatalogController extends ChangeNotifier {
         availableQuantity: result.spokenQuantity ?? 1,
         status: CatalogStatus.draft,
       );
+
+      if (result.system2Result != null) {
+        builtItem = _applySystem2Status(builtItem, result.system2Result!);
+      }
+
+      _currentItem = builtItem;
 
       // Warm the image cache now so both raw & studio photos are ready by the time
       // the user reaches the catalog screen (avoids visible load flash).
@@ -350,6 +386,13 @@ class CatalogController extends ChangeNotifier {
 
       _stage = ProcessingStage.done;
       notifyListeners();
+
+      if (result.catalogId != null &&
+          result.catalogId!.isNotEmpty &&
+          result.system2Result != null &&
+          !result.system2Result!.isTerminal) {
+        unawaited(_pollSystem2InBackground(effectiveCatalogId));
+      }
     } catch (e) {
       _stage = ProcessingStage.error;
       _errorMessage = e.toString();
@@ -751,8 +794,160 @@ class CatalogController extends ChangeNotifier {
     }
   }
 
+  Future<void> _pollSystem2InBackground(String productId) async {
+    for (int i = 0; i < 12; i++) {
+      await Future.delayed(const Duration(seconds: 2));
+      if (_disposed || _currentItem?.id != productId) return;
+      final updated = await refreshSystem2Status(productId: productId);
+      if (updated &&
+          (_currentItem?.system2Status == 'completed' ||
+              _currentItem?.system2Status == 'failed')) {
+        return;
+      }
+    }
+  }
+
+  /// Polls `/api/v1/system2/status/{productId}` and merges enrichment onto `_currentItem`.
+  Future<bool> refreshSystem2Status({String? productId}) async {
+    final target = _currentItem;
+    final id = productId ?? target?.id;
+    if (id == null || id.isEmpty) return false;
+    try {
+      final statusResult = await _apiService.getSystem2Status(id);
+      if (statusResult == null || _disposed) return false;
+      if (_currentItem != null && _currentItem!.id == id) {
+        _currentItem = _applySystem2Status(_currentItem!, statusResult);
+        await _storageService.saveCatalog(_currentItem!);
+        _updateSavedList(_currentItem!);
+        notifyListeners();
+      }
+      return true;
+    } catch (e) {
+      debugPrint('[CatalogController] refreshSystem2Status error: $e');
+      return false;
+    }
+  }
+
+  /// Submits seller answers to System 2 product-specific verification MCQs
+  /// (`/api/v1/system2/verify/{productId}`) and updates listing fields & review badges.
+  Future<bool> submitSystem2VerificationAnswers(
+    Map<String, dynamic> answers,
+  ) async {
+    final target = _currentItem;
+    if (target == null || answers.isEmpty) return false;
+    _isVerifyingSystem2 = true;
+    notifyListeners();
+
+    try {
+      final updated = await _apiService.submitSystem2McqAnswers(
+        productId: target.id,
+        answers: answers,
+      );
+      if (_disposed) return false;
+
+      if (updated != null) {
+        _currentItem = _applySystem2Status(target, updated);
+      } else {
+        final resolvedPaths = target.verificationQuestions
+            .where((q) => answers.containsKey(q.questionId))
+            .map((q) => q.targetField)
+            .toSet();
+        final remainingReview = target.needsSellerReview
+            .where((path) => !resolvedPaths.contains(path))
+            .toList();
+        _currentItem = target.copyWith(
+          needsSellerReview: remainingReview,
+          catalogSpecs: {...target.catalogSpecs, ...answers},
+        );
+      }
+
+      await _storageService.saveCatalog(_currentItem!);
+      _updateSavedList(_currentItem!);
+      await _syncToBackend(_currentItem!);
+      return true;
+    } catch (e) {
+      debugPrint('[CatalogController] submitSystem2VerificationAnswers error: $e');
+      return false;
+    } finally {
+      _isVerifyingSystem2 = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  CatalogItem _applySystem2Status(
+    CatalogItem item,
+    System2StatusResult s2,
+  ) {
+    final existingAttrs = item.craftAttributes ?? const CraftAttributes();
+    final s2Materials = s2.materialNames;
+    final mergedSpecs = {...item.catalogSpecs, ...s2.catalogSpecs};
+    final specDims = mergedSpecs['decor_dimensions']?.toString() ??
+        mergedSpecs['dimensions']?.toString() ??
+        mergedSpecs['size']?.toString();
+    final specQty = mergedSpecs['pack_count']?.toString() ??
+        mergedSpecs['net_quantity']?.toString();
+
+    final updatedAttrs = existingAttrs.copyWith(
+      category: (s2.ondcCategory != null && s2.ondcCategory!.isNotEmpty)
+          ? s2.ondcCategory
+          : existingAttrs.category,
+      categoryId: (s2.domainCode != null && s2.domainCode!.isNotEmpty)
+          ? s2.domainCode
+          : existingAttrs.categoryId,
+      materials: s2Materials.isNotEmpty ? s2Materials : existingAttrs.materials,
+      genericName: (s2.apparentProduct != null && s2.apparentProduct!.isNotEmpty)
+          ? s2.apparentProduct
+          : existingAttrs.genericName,
+      dimensions: (specDims != null && specDims.isNotEmpty)
+          ? specDims
+          : existingAttrs.dimensions,
+      netQuantity: (specQty != null && specQty.isNotEmpty)
+          ? specQty
+          : existingAttrs.netQuantity,
+    );
+
+    final techniques = s2.craftTechniques;
+    final seals = s2.certificationSeals;
+
+    return item.copyWith(
+      titleEn: (s2.titleEn != null && s2.titleEn!.isNotEmpty)
+          ? s2.titleEn
+          : item.titleEn,
+      descriptionEn: (s2.descriptionEn != null && s2.descriptionEn!.isNotEmpty)
+          ? s2.descriptionEn
+          : item.descriptionEn,
+      craftAttributes: updatedAttrs,
+      craftTechnique: techniques.isNotEmpty
+          ? techniques.map(_formatTagLabel).join(', ')
+          : item.craftTechnique,
+      system2Status: s2.status,
+      exportDomainCode: s2.domainCode ?? item.exportDomainCode,
+      needsSellerReview: s2.needsSellerReview,
+      certificationSeals: seals.isNotEmpty ? seals : item.certificationSeals,
+      craftTechniques:
+          techniques.isNotEmpty ? techniques : item.craftTechniques,
+      verificationQuestions: s2.verificationQuestions.isNotEmpty
+          ? s2.verificationQuestions
+          : item.verificationQuestions,
+      duplicateMatches: s2.duplicateMatches.isNotEmpty
+          ? s2.duplicateMatches
+          : item.duplicateMatches,
+      catalogSpecs: mergedSpecs,
+    );
+  }
+
+  static String _formatTagLabel(String raw) {
+    return raw
+        .replaceAll('_', ' ')
+        .split(' ')
+        .where((w) => w.isNotEmpty)
+        .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+        .join(' ');
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     _audioService.stopTts();
     _bhashiniService.dispose();
     super.dispose();

@@ -1,5 +1,6 @@
 import 'craft_attributes.dart';
 import 'pricing_corridor.dart';
+import 'system2_models.dart';
 
 enum CatalogStatus { draft, storedLocally, published }
 
@@ -46,6 +47,16 @@ class CatalogItem {
   final String audioLanguage;
   final int audioDurationSeconds;
 
+  // System 2 Visual Catalog Intelligence
+  final String? system2Status; // queued | processing | completed | failed
+  final String? exportDomainCode;
+  final List<String> needsSellerReview;
+  final List<String> certificationSeals;
+  final List<String> craftTechniques;
+  final List<System2Mcq> verificationQuestions;
+  final List<System2DuplicateMatch> duplicateMatches;
+  final Map<String, dynamic> catalogSpecs;
+
   const CatalogItem({
     required this.id,
     required this.createdAt,
@@ -72,6 +83,14 @@ class CatalogItem {
     this.craftTechnique,
     this.audioLanguage = 'Hindi',
     this.audioDurationSeconds = 24,
+    this.system2Status,
+    this.exportDomainCode,
+    this.needsSellerReview = const [],
+    this.certificationSeals = const [],
+    this.craftTechniques = const [],
+    this.verificationQuestions = const [],
+    this.duplicateMatches = const [],
+    this.catalogSpecs = const {},
   });
 
   CatalogItem copyWith({
@@ -100,6 +119,14 @@ class CatalogItem {
     String? craftTechnique,
     String? audioLanguage,
     int? audioDurationSeconds,
+    String? system2Status,
+    String? exportDomainCode,
+    List<String>? needsSellerReview,
+    List<String>? certificationSeals,
+    List<String>? craftTechniques,
+    List<System2Mcq>? verificationQuestions,
+    List<System2DuplicateMatch>? duplicateMatches,
+    Map<String, dynamic>? catalogSpecs,
   }) {
     return CatalogItem(
       id: id ?? this.id,
@@ -128,6 +155,15 @@ class CatalogItem {
       craftTechnique: craftTechnique ?? this.craftTechnique,
       audioLanguage: audioLanguage ?? this.audioLanguage,
       audioDurationSeconds: audioDurationSeconds ?? this.audioDurationSeconds,
+      system2Status: system2Status ?? this.system2Status,
+      exportDomainCode: exportDomainCode ?? this.exportDomainCode,
+      needsSellerReview: needsSellerReview ?? this.needsSellerReview,
+      certificationSeals: certificationSeals ?? this.certificationSeals,
+      craftTechniques: craftTechniques ?? this.craftTechniques,
+      verificationQuestions:
+          verificationQuestions ?? this.verificationQuestions,
+      duplicateMatches: duplicateMatches ?? this.duplicateMatches,
+      catalogSpecs: catalogSpecs ?? this.catalogSpecs,
     );
   }
 
@@ -173,6 +209,15 @@ class CatalogItem {
     'craftTechnique': craftTechnique,
     'audioLanguage': audioLanguage,
     'audioDurationSeconds': audioDurationSeconds,
+    'system2Status': system2Status,
+    'exportDomainCode': exportDomainCode,
+    'needsSellerReview': needsSellerReview,
+    'certificationSeals': certificationSeals,
+    'craftTechniques': craftTechniques,
+    'verificationQuestions':
+        verificationQuestions.map((q) => q.toJson()).toList(),
+    'duplicateMatches': duplicateMatches.map((d) => d.toJson()).toList(),
+    'catalogSpecs': catalogSpecs,
   };
 
   factory CatalogItem.fromJson(Map<String, dynamic> json) => CatalogItem(
@@ -226,6 +271,41 @@ class CatalogItem {
     craftTechnique: json['craftTechnique'] as String?,
     audioLanguage: json['audioLanguage'] as String? ?? 'Hindi',
     audioDurationSeconds: json['audioDurationSeconds'] as int? ?? 24,
+    system2Status: json['system2Status'] as String?,
+    exportDomainCode: json['exportDomainCode'] as String?,
+    needsSellerReview:
+        (json['needsSellerReview'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        const [],
+    certificationSeals:
+        (json['certificationSeals'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        const [],
+    craftTechniques:
+        (json['craftTechniques'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList() ??
+        const [],
+    verificationQuestions:
+        (json['verificationQuestions'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(System2Mcq.fromJson)
+            .toList() ??
+        const [],
+    duplicateMatches:
+        (json['duplicateMatches'] as List<dynamic>?)
+            ?.whereType<Map<String, dynamic>>()
+            .map(System2DuplicateMatch.fromJson)
+            .toList() ??
+        const [],
+    catalogSpecs:
+        json['catalogSpecs'] is Map<String, dynamic>
+            ? Map<String, dynamic>.from(
+                json['catalogSpecs'] as Map<String, dynamic>,
+              )
+            : const {},
   );
 
   factory CatalogItem.fromBppListing(Map<String, dynamic> raw) {
@@ -351,6 +431,7 @@ class CatalogItem {
             json['craft_category'] as String? ??
             json['category'] as String? ??
             'Handicrafts',
+        categoryId: json['category_id'] as String? ?? 'ONDC:RET12',
         artisanName: json['artisan_name'] as String? ?? 'BazaarSetu Artisan',
         clusterLocation:
             json['cluster_name'] as String? ?? 'Chanderi Handloom Cluster',
@@ -360,6 +441,21 @@ class CatalogItem {
         netQuantity: json['net_quantity'] as String? ?? '1 unit',
         laborDays: laborDays,
       ),
+      needsSellerReview:
+          (json['needs_seller_review'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      certificationSeals:
+          (json['certification_seals'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
+      craftTechniques:
+          (json['craft_techniques'] as List<dynamic>?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          const [],
       pricing: PricingCorridor(
         floorPrice: floor.round(),
         fairPrice: fair.round(),
