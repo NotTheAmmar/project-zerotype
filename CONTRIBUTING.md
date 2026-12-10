@@ -1,64 +1,66 @@
 # Contributing to BazaarSetu (Project ZeroType)
 
-Thank you for contributing to **BazaarSetu** (बाज़ारसेतु)! Our mission is to bridge Indian traditional craft artisans and local sellers directly into the Open Network for Digital Commerce (ONDC) using voice, computer vision, and tactile zero-typing mobile interfaces.
+Thank you for contributing to **BazaarSetu** (बाज़ारसेतु)! Our mission is to bridge Indian artisans and local sellers into the Open Network for Digital Commerce (ONDC) using voice, computer vision, and zero-typing tactile mobile interfaces.
 
 ---
 
-## 🛡️ Branching Model & Protected Main
+## Branching Model & Protected `main`
 
-To ensure high quality, stability, and continuous integration:
 1. **Direct pushes to `main` are restricted.**
-2. All changes must be developed on a dedicated feature, fix, or chore branch.
-3. Every change must be submitted as a **Pull Request (PR)** against `main`.
-4. Automated CI (`flutter analyze`, `flutter test`, `backend-ci`) must pass before a PR can be merged.
+2. Develop all changes on a dedicated feature, fix, or chore branch.
+3. Submit changes as a **Pull Request (PR)** against `main`.
+4. Automated CI (`flutter-ci`, `beckn-backend-ci`, `ai-backend-ci`) must pass before merging.
 
 ### Branch Naming Conventions
-- `feature/<short-description>`: New screens, multimodal capabilities, or features (e.g. `feature/audio-readback`)
-- `fix/<issue-description>`: Bug fixes or error resolution (e.g. `fix/voice-timer-leak`)
-- `chore/<task-name>`: Upgrades, tooling, CI/CD, or documentation (e.g. `chore/pubspec-upgrade`)
+- `feat/<short-description>`: New features or capabilities (e.g., `feat/audio-readback`)
+- `fix/<issue-description>`: Bug fixes or error resolution (e.g., `fix/voice-timer-leak`)
+- `chore/<task-name>`: Cleanup, tooling, CI/CD, or documentation (e.g., `chore/repo-cleanup-and-docs`)
 
 ---
 
-## 🚀 Development Workflow
+## Development Workflow
 
 ### 1. Create a Branch
 ```bash
 git checkout main
 git pull origin main
-git checkout -b feature/your-feature-name
+git checkout -b feat/your-feature-name
 ```
 
-### 2. Make & Test Your Changes Locally
-Before committing, ensure that Flutter analysis and tests pass cleanly:
+### 2. Run Local Checks & Tests
+Before committing, verify all components affected by your changes:
 
 ```bash
-# Verify static analysis (must report 0 issues)
+# Flutter app
 flutter analyze
-
-# Run unit, controller, and widget tests (33+ tests must pass)
 flutter test
 
-# If modifying the Python backend:
-cd backend
-python -m py_compile main.py generate_keys.py
-pytest tests/
+# Always-on ONDC Beckn Backend
+cd beckn_backend
+python -m py_compile main.py generate_keys.py app/*.py app/routes/*.py scripts/*.py
+PYTHONPATH=. pytest tests/ -v
+
+# AI Backend (offline tests)
+cd ../ai_backend
+python -m py_compile config.py api/*.py core/*.py pipeline/*.py system2/*.py kaggle/*.py eval/*.py
+PYTHONPATH=. pytest eval/test_product_master_security.py eval/test_system2_engine.py eval/test_system2_eval.py eval/test_system2_steps5_6.py -v
 ```
 
-### 3. Commit with Clear Conventional Messages
+### 3. Commit with Conventional Messages
 ```bash
 git add -A
 git commit -m "feat(voice): add Gujarati spoken category anchor"
 ```
 
-### 4. Push Branch & Open a Pull Request
+### 4. Push & Open a Pull Request
 ```bash
-git push -u origin feature/your-feature-name
+git push -u origin feat/your-feature-name
 ```
-Then navigate to GitHub and open a Pull Request using the provided PR template.
+Open a Pull Request on GitHub using `.github/pull_request_template.md`.
 
 ---
 
-## 🔒 Security & Sensitive Data
-- **Never commit `.env` or sensitive API keys.**
-- Keep secrets in GitHub Repository Secrets (`Settings -> Secrets and variables -> Actions`).
-- Use `.env.example` as a template for team members.
+## Security & Living Documentation
+- **Never commit `.env`, API keys, database files (`*.db`), or model weights.**
+- Keep CI/release secrets in GitHub Repository Secrets (`APP_ENV`, `RENDER_DEPLOY_HOOK_URL`).
+- Update relevant files in [`artifacts/`](file:///home/ammar/Programs/project-zerotype/artifacts) whenever architecture, setup steps, or conventions change (see [`AGENTS.md`](file:///home/ammar/Programs/project-zerotype/AGENTS.md)).

@@ -16,13 +16,13 @@
 ## Step 1 — First-time Setup
 
 ```bash
-cd backend
+cd beckn_backend
 
 # Create and activate virtualenv
 python3 -m venv venv
 source venv/bin/activate          # Windows: venv\Scripts\activate
 
-# Install dependencies (7 packages, no ML, no torch)
+# Install dependencies (8 packages, no ML, no torch)
 pip install -r requirements.txt
 ```
 
@@ -173,10 +173,14 @@ The synchronous ACK fires first (< 1s), then the signed `on_search` callback wit
 |--------|------|-------------|---------|
 | `GET` | `/` | Anyone | Health check |
 | `GET` | `/docs` | Developer | Swagger UI |
+| `POST` | `/api/v1/bpp/upload-image` | Flutter app | Upload raw/studio craft photos to Supabase Storage |
+| `POST` | `/api/v1/bpp/draft` | Flutter app | Save draft listing to DB (not exposed to ONDC) |
 | `POST` | `/api/v1/bpp/publish` | Flutter app | Publish a new artisan listing |
-| `GET` | `/api/v1/bpp/listings` | Dev / Workbench | Fetch all active listings |
+| `PUT` | `/api/v1/bpp/listings/{id}` | Flutter app | Update an existing listing |
+| `GET` | `/api/v1/bpp/listings` | Dev / Workbench | Fetch all active listings (or `?include_drafts=true`) |
 | `GET` | `/api/v1/bpp/listings/{id}` | Dev | Fetch one listing |
-| `DELETE` | `/api/v1/bpp/listings/{id}` | Dev | Remove a listing |
+| `POST` | `/api/v1/bpp/listings/{id}/unlist` | Flutter app | Revert an active listing to draft/unlisted |
+| `DELETE` | `/api/v1/bpp/listings/{id}` | Flutter app / Dev | Remove listing + associated storage images |
 | `GET` | `/api/v1/bpp/health` | Monitoring | Listing count |
 | `POST` | `/beckn/search` | ONDC Gateway / BAP | Product discovery |
 | `POST` | `/beckn/select` | BAP | Item selection (ACK stub) |
@@ -189,19 +193,25 @@ The synchronous ACK fires first (< 1s), then the signed `on_search` callback wit
 
 ## Repository Structure
 
-```
-backend/
+```text
+beckn_backend/
 ├── app/
 │   ├── config.py          # Pydantic Settings — env vars
 │   ├── crypto.py          # Ed25519 + BLAKE2b-512 ONDC auth
+│   ├── db.py              # AsyncPG (Supabase Postgres), SQLite fallback, dual Storage buckets
 │   ├── schemas.py         # Pydantic models + ACK/NACK helpers
-│   ├── catalog_store.py   # In-memory listing store
+│   ├── catalog_store.py   # In-memory + DB-backed catalog store
 │   ├── ondc_mapper.py     # ArtisanListingPayload → on_search JSON
 │   └── routes/
-│       ├── app_routes.py  # Flutter app endpoints
-│       └── beckn_routes.py # ONDC protocol webhooks
+│       ├── app_routes.py  # Flutter app endpoints (/api/v1/bpp/*)
+│       └── beckn_routes.py # ONDC protocol webhooks (/beckn/*)
+├── scripts/
+│   └── reset_backend.py   # CLI utility to clear test DB & Storage data
+├── tests/
+│   └── test_main.py       # Unit & integration tests
 ├── main.py                # FastAPI app entrypoint
 ├── generate_keys.py       # Ed25519 keypair generator
-├── requirements.txt       # 7 deps, no ML
+├── requirements.txt       # Lightweight backend deps (no ML)
+├── render.yaml            # Render deployment blueprint
 └── .env.example           # Environment template
 ```

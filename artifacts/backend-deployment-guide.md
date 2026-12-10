@@ -147,7 +147,7 @@ CREATE TABLE IF NOT EXISTS artisan_listings (
 | **Name** | `project-zerotype-bpp` |
 | **Region** | `Singapore (Southeast Asia)` |
 | **Branch** | `main` |
-| **Root Directory** | `backend` |
+| **Root Directory** | `beckn_backend` |
 | **Runtime** | `Python 3` |
 | **Build Command** | `pip install -r requirements.txt` |
 | **Start Command** | `uvicorn main:app --host 0.0.0.0 --port $PORT` |
@@ -185,12 +185,12 @@ BPP_SIGNING_PUBLIC_KEY=
 ```
 
 ### Step 4: Configure Automated Deploy Hook & Build Trigger Scope
-1. **Build Filter Scope**: Because **Root Directory** is set to `backend`, Render will **only** trigger a redeploy when files inside `backend/` are modified. Commits affecting solely client Flutter code (`lib/`, `test/`) or markdown documents do **not** trigger redundant backend rebuilds.
+1. **Build Filter Scope**: Because **Root Directory** is set to `beckn_backend`, Render will **only** trigger a redeploy when files inside `beckn_backend/` are modified. Commits affecting solely client Flutter code (`lib/`, `test/`), `ai_backend/`, or markdown documents do **not** trigger redundant backend rebuilds.
 2. Go to your Render service **Settings** $\rightarrow$ scroll down to **Deploy Hook**.
 3. Copy the URL (`https://api.render.com/deploy/srv-xxxx?key=yyyy`).
 4. In GitHub repo `NotTheAmmar/project-zerotype` $\rightarrow$ **Settings** $\rightarrow$ **Secrets and variables** $\rightarrow$ **Actions**.
 5. Add repository secret: `RENDER_DEPLOY_HOOK_URL` = `<your-render-deploy-hook-url>`.
-6. Now, whenever you push changes to `backend/**`, Render automatically redeploys.
+6. Now, whenever you push changes to `beckn_backend/**`, Render automatically redeploys.
 
 ---
 
@@ -251,10 +251,10 @@ BPP_BACKEND_URL=https://project-zerotype-bpp.onrender.com
 
 ## 6. 🧹 Resetting Supabase / Backend Test Data (CLI Only)
 
-To wipe test listings and uploaded images from Supabase PostgreSQL, local SQLite, Supabase Storage buckets, and `backend/uploads/` without exposing any reset control inside the app:
+To wipe test listings and uploaded images from Supabase PostgreSQL, local SQLite, Supabase Storage buckets, and `beckn_backend/uploads/` without exposing any reset control inside the app:
 
 ```bash
-cd backend
+cd beckn_backend
 python scripts/reset_backend.py --yes          # Clears DB tables + all storage buckets
 python scripts/reset_backend.py --db-only -y   # Clears DB tables only
 python scripts/reset_backend.py --storage-only -y

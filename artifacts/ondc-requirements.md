@@ -11,20 +11,20 @@ ONDC mandates strict statutory and protocol fields. Under the **Strict Modality 
 | Required ONDC Attribute | Automated Value / Source |
 | :--- | :--- |
 | `country_of_origin` | `"IND"` (Default ISO 3166-1 alpha-3 for Indian artisans) |
-| `@ondc/org/time_to_ship` | `"PT24H"` (Standard next-day handoff SLA) |
+| `@ondc/org/time_to_ship` | `"PT48H"` (Configured in `beckn_backend/app/ondc_mapper.py`) |
 | `@ondc/org/return_window` | `"P7D"` (7 days standard return window) |
 | `@ondc/org/returnable` | `true` |
 | `@ondc/org/cancellable` | `true` |
-| `@ondc/org/available_on_cod`| `true` |
+| `@ondc/org/available_on_cod`| `false` (Digital/prepaid default in `ondc_mapper.py`) |
 | `@ondc/org/contact_details_consumer_care` | Artisan Guild Federation helpline |
 | `currency` | `"INR"` |
 | `maximum_value` (MRP) | Derived: `round(active_price * 1.25)` |
 
 ---
 
-## 2. Dynamic Attribute Extraction via Qwen-2.5-32B
+## 2. Dynamic Attribute Extraction via Qwen & System 2
 
-The remaining dynamic product attributes are extracted purely from the artisan's spoken voice and camera feed:
+The remaining dynamic product attributes are extracted from the artisan's spoken voice (Groq Whisper + Qwen) and camera feed (`ai_backend/` System 2):
 
 ```json
 {

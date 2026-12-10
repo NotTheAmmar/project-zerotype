@@ -1,260 +1,93 @@
-# 🛍️ BazaarSetu
+# BazaarSetu (Project ZeroType)
 
-### From a simple photo to a digital storefront.
+> **From a simple photo and voice note to a live ONDC storefront.**  
+> **बस फोटो खींचो, बोल कर बताओ, और अपने उत्पाद को ऑनलाइन बेचने के लिए तैयार करो।**
 
-**Bas photo kheencho, bol kar batao, aur apne product ko online bechne ke liye taiyaar karo.**
-
-BazaarSetu is a voice-first mobile application designed to help **artisans, small businesses, and local sellers** transform their physical products into digital catalogs without complicated forms, lengthy typing, or advanced technical skills.
-
-📸 Capture a product.  
-🎙️ Describe it in your own words.  
-✨ Build a catalog.  
-🛒 Take the first step toward online selling.
-
-[🚀 Explore the Project](https://github.com/NotTheAmmar/project-zerotype) · [🐛 Report an Issue](https://github.com/NotTheAmmar/project-zerotype/issues)
+BazaarSetu is a voice-first, zero-typing mobile cataloging engine built to onboard Indian artisans, weavers, and local sellers onto the **Open Network for Digital Commerce (ONDC)** using only their camera, voice, and tactile touch controls.
 
 ---
 
-## 🌟 The Idea Behind BazaarSetu
+## Repository Architecture
 
-Selling online should not require a laptop, professional photography skills, or the ability to write perfect product descriptions.
+This monorepo houses three coordinated components:
 
-Yet many small sellers face exactly these barriers when trying to bring their products online.
-
-BazaarSetu aims to bridge that gap with a simpler, more accessible experience built around something sellers already know how to do: **show their product and talk about it.**
-
-Our goal is to make digital catalog creation easier, especially for sellers who are more comfortable speaking than typing.
-
-> **Less typing. Less complexity. More opportunities to sell.**
-
----
-
-## ⚡ How BazaarSetu Works
-
-The experience is designed around a straightforward workflow.
-
-### 01 — 📸 Capture
-
-Take a picture of a product using your phone or choose an existing image from your gallery.
-
-### 02 — 🎙️ Describe
-
-Record a voice note explaining the product, its materials, features, or other important details.
-
-### 03 — 🧠 Process
-
-The catalog workflow brings together product information, image handling, and pricing-related features. Mock data is available for demonstrating the workflow.
-
-### 04 — 🏷️ Review
-
-Review the catalog information and pricing suggestions, and save the listing locally.
-
-### 05 — 🛒 Prepare to Sell
-
-Use the publishing flow intended to connect product catalogs with an ONDC-compatible backend. Actual marketplace publication depends on a configured and tested integration.
+| Directory | Role | Stack | Hosting |
+| :--- | :--- | :--- | :--- |
+| [`lib/`](file:///home/ammar/Programs/project-zerotype/lib) | Cross-platform mobile app (23 languages, open-ended camera, 4-step guided voice interview, tactile price corridor, ONDC lifecycle) | Flutter 3.x / Dart 3.x, Provider | Android APK / iOS / Web |
+| [`beckn_backend/`](file:///home/ammar/Programs/project-zerotype/beckn_backend) | Always-on ONDC Beckn Provider Platform (BPP) + Supabase PostgreSQL & dual-bucket media storage | Python 3.11+, FastAPI, `asyncpg`, PyNaCl | Render (24/7) |
+| [`ai_backend/`](file:///home/ammar/Programs/project-zerotype/ai_backend) | Dual-GPU AI/ML inference server: **System 1** (BiRefNet-HR + SAM 2 studio image pipeline) & **System 2** (Gemma 4 12B QAT + SigLIP catalog intelligence) | Python 3.11+, PyTorch, Transformers, `llama-cpp-python`, FastAPI | Kaggle Dual Tesla T4 (via tunnel) |
+| [`artifacts/`](file:///home/ammar/Programs/project-zerotype/artifacts) | Living engineering documentation, setup guides, architecture specs, and ONDC testing playbooks | Markdown | Repository |
 
 ---
 
-## ✨ What Makes BazaarSetu Different?
+## Core Workflow: Strict Modality Partitioning
 
-| Feature | What it does |
-|---|---|
-| 📷 Product Capture | Capture photos or select images from your gallery. |
-| 🎤 Voice-First Input | Record product descriptions instead of relying entirely on typing. |
-| 🗣️ Spoken Readback | Audio playback and Hindi text-to-speech support. |
-| 🖼️ Image Quality Checks | Basic checks for blur and low brightness. |
-| 🏷️ Digital Catalogs | Organize product details, descriptions, images, and attributes. |
-| 💰 Pricing Support | Represent floor, fair, and premium price points in the catalog workflow. |
-| 💾 Local Storage | Save catalog information on the device. |
-| 🌐 Publishing Workflow | Prepare catalog data for submission to a configured backend. |
-| 🧪 Demo Mode | Use mock data to demonstrate parts of the experience without every live service being available. |
-
-**Our design principle:** make the process easier for the seller, not more complicated.
+1. **Language Onboarding (23 Languages)**: Artisans choose **Single Language** or **Bilingual (2 languages)** across all 22 Scheduled Indian Languages + English (powered by Bhashini NMT and Device Neural TTS).
+2. **Open-Ended Multi-Angle Capture**: Unlimited camera/gallery capture with downscaled isolate blur and low-light checks, plus automatic hardware torch turn-off.
+3. **Guided 4-Step Voice Interview**: Spoken prompts for (1) Craft Name, (2) Materials & Technique, (3) Selling Price, Raw Cost & Labor Days, and (4) Dimensions & Weight (with optional manual dimensions entry). Audio is transcribed via **Groq Whisper (`whisper-large-v3-turbo`)** and structured by **Qwen**.
+4. **AI Image & Catalog Intelligence (`ai_backend/`)**:
+   - **System 1 (`cuda:0`)**: Quality Gate, BiRefNet-HR FP16 matting, SAM 2 interactive tap refinement, deterministic color-preserving polish ($\Delta E_{00} < 3.0$), and $1200 \times 1200$ grounded canvas rendering.
+   - **System 2 (`cuda:1` + `cuda:0`)**: Gemma 4 12B QAT visual catalog extraction, certification seal detection (`Silk Mark`, `Handloom Mark`, `GI Tag`, `FSSAI`), SigLIP ONDC taxonomy grounding & duplicate detection, and seller verification MCQs.
+   - **Offline Resilience**: When the Kaggle GPU server is offline, listings save and publish cleanly via `beckn_backend/` and automatically sync missing studio cutouts once Kaggle is back online.
+5. **Tactile Corridor & 1-Tap ONDC Publish (`beckn_backend/`)**: Statutory minimum-wage Floor, Fair, and Premium price corridor cards, preset stock pills, spoken readback, and 1-tap publish to Supabase PostgreSQL + ONDC `/beckn/search` -> `/on_search` rails. Raw photos remain in `raw-craft-images` (in-app only); only AI-processed images in `processed-craft-images` are exposed to ONDC.
 
 ---
 
-## 🎯 Who Is BazaarSetu For?
+## Quick Start
 
-🧵 **Artisans and Craft Makers**  
-Give handmade products a clearer path toward digital discovery.
-
-🏪 **Small Business Owners**  
-Create product catalogs without having to write every detail manually.
-
-🏡 **Home-Based Sellers**  
-Organize product listings using a phone-first workflow.
-
-🌱 **First-Time Digital Sellers**  
-Reduce the initial learning curve of preparing products for online selling.
-
-BazaarSetu is designed to support small businesses broadly, rather than limiting the idea to a single craft or product category.
-
----
-
-## 🛠️ Built With
-
-BazaarSetu is built as a Flutter mobile application with separate layers for screens, application state, models, and services.
-
-| Technology | Purpose |
-|---|---|
-| Flutter & Dart | Mobile application |
-| Provider | State management |
-| Camera & Image Picker | Product image capture |
-| Record & AudioPlayers | Audio recording and playback |
-| Flutter TTS | Spoken text readback |
-| HTTP | Backend communication |
-| Shared Preferences | Local preferences and storage support |
-| Path Provider | Device file access |
-| Flutter Dotenv | Environment configuration |
-| Google Fonts | Typography |
-
----
-
-## 🏗️ Under the Hood
-
-The application separates its main responsibilities into dedicated directories.
-
-```text
-lib/
-├── main.dart
-├── app.dart
-├── config/
-├── controllers/
-├── models/
-├── services/
-├── views/
-│   ├── screens/
-│   └── widgets/
-├── utils/
-└── data/
-```
-
-- **Controllers** coordinate app state and catalog workflows.
-- **Models** represent catalog information and pricing data.
-- **Services** handle API requests, image operations, audio, and storage.
-- **Views** contain screens and reusable interface components.
-- **Data** supports sample and mock catalog scenarios.
-
-This structure helps keep the interface separate from the logic that powers the app.
-
----
-
-## 🚧 Project Status
-
-BazaarSetu is a **prototype in active development**. Some functionality is implemented in the mobile app, while other workflows depend on mock data or external services.
-
-| Component | Current status |
-|---|---|
-| Flutter mobile interface | Implemented |
-| Camera and gallery workflow | Implemented in app code |
-| Audio recording and playback | Implemented in app code |
-| Hindi text-to-speech support | Available in app code |
-| Basic image-quality checks | Implemented in app code |
-| Catalog processing | Mock-data support and API integration path |
-| Studio-style image processing | Basic simulation; production background removal needs further integration |
-| Local catalog persistence | Storage service available |
-| Pricing suggestions | Pricing models and workflow; recommendation quality requires validation |
-| ONDC publishing | Backend request flow; end-to-end marketplace connectivity requires verification |
-
-The presence of an interface or API request does not, by itself, establish that an external integration works end to end.
-
-We aim to make BazaarSetu useful in practice, so testing, integration, and reliability remain important parts of development.
-
----
-
-## 🗺️ What's Next?
-
-Our development roadmap includes:
-
-- [ ] Complete and validate live catalog generation.
-- [ ] Integrate and test reliable product-background removal.
-- [ ] Expand language and regional-language support.
-- [ ] Validate pricing suggestions against real product costs and market data.
-- [ ] Test the publishing workflow with a properly configured ONDC-compatible backend.
-- [ ] Improve offline behavior and error handling.
-- [ ] Add automated tests and improve reliability.
-- [ ] Publish screenshots and a working demonstration of the app.
-
----
-
-## 🚀 Run BazaarSetu Locally
-
-Want to explore the code or contribute?
-
-### Prerequisites
-
-- Flutter SDK
-- Compatible Dart SDK
-- Android Studio or another Flutter development environment
-- Android device or emulator
-
-### Installation
-
-**1. Clone the repository**
-
+### 1. Environment Configuration
+Copy `.env.example` to `.env` in the repository root and configure your keys:
 ```bash
-git clone https://github.com/NotTheAmmar/project-zerotype.git
-cd project-zerotype
+cp .env.example .env
 ```
+Key variables: `BPP_BACKEND_URL`, `KAGGLE_URL` (optional), `QWEN_API_KEY` (Groq Whisper + Qwen), and `BHASHINI_*` (NMT translation).
 
-**2. Install dependencies**
-
+### 2. Run the Flutter App
 ```bash
 flutter pub get
-```
-
-**3. Check configuration**
-
-Review `lib/config/constants.dart` and the API service to understand the required environment variables and backend configuration. If a `.env` file is required, create one using the variable names expected by the code.
-
-Never commit API keys, passwords, or other secrets.
-
-**4. Run the application**
-
-```bash
+flutter analyze
+flutter test
 flutter run
 ```
 
-**5. Check the code**
-
+### 3. Run the Always-On ONDC BPP Backend (`beckn_backend/`)
 ```bash
-flutter analyze
+cd beckn_backend
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+```
+Run backend tests:
+```bash
+cd beckn_backend
+PYTHONPATH=. pytest tests/ -v
 ```
 
-Live API functionality may require a separately running backend and valid configuration. Mock mode can be useful for exploring supported demo flows.
+### 4. Run the Kaggle GPU AI Backend (`ai_backend/`)
+On Kaggle (`GPU T4 x 2`, Internet `On`):
+```bash
+bash ai_backend/kaggle/setup_kaggle.sh
+python ai_backend/kaggle/start_api_tunnel.py
+```
+Copy the printed `KAGGLE_URL` into `.env` or paste it into the GPU status dialog inside the app.  
+Run offline AI backend tests locally:
+```bash
+cd ai_backend
+PYTHONPATH=. pytest eval/test_product_master_security.py eval/test_system2_engine.py eval/test_system2_eval.py eval/test_system2_steps5_6.py -v
+```
 
 ---
 
-## 🤝 Contributing
+## Documentation Index
 
-We welcome practical improvements, bug reports, and ideas that make digital selling more accessible.
-
-1. Explore the existing code before making changes.
-2. Describe the problem your contribution addresses.
-3. Keep changes focused and explain how you tested them.
-4. Never commit secrets, personal data, or unnecessary build files.
-5. Update documentation when behavior or setup instructions change.
-
-Found something that could work better? [Open an issue on GitHub](https://github.com/NotTheAmmar/project-zerotype/issues).
-
----
-
-## 📄 License
-
-Check the repository for a `LICENSE` file before reusing or redistributing this code. If no license is present, the project's reuse terms need to be clarified by its owners.
-
----
-
-## 💚 The Vision
-
-We believe a small seller should not need to become a photographer, copywriter, or technology expert just to start selling online.
-
-**BazaarSetu is being built to make that first step simpler.**
-
-From a product on a table to a catalog on a phone, the goal is to help more local businesses participate in the digital economy.
-
-### 📸 One product. One voice note. A simpler start to selling online.
-
-**Built with the vision of making digital commerce more accessible to India's small businesses.**
-
-[⭐ Explore BazaarSetu on GitHub](https://github.com/NotTheAmmar/project-zerotype)
+- **[Project Overview](file:///home/ammar/Programs/project-zerotype/artifacts/overview.md)** — Vision, current status, and system summary
+- **[Setup Guide](file:///home/ammar/Programs/project-zerotype/artifacts/setup.md)** — Complete local & cloud setup for Flutter, `beckn_backend`, and `ai_backend`
+- **[Architecture](file:///home/ammar/Programs/project-zerotype/artifacts/architecture.md)** — End-to-end architecture and modality partitioning
+- **[Technical Details](file:///home/ammar/Programs/project-zerotype/artifacts/technical-details.md)** — Screen architecture, Supabase dual buckets, and AI subsystems
+- **[Voice Pipeline](file:///home/ammar/Programs/project-zerotype/artifacts/voice-pipeline-architecture.md)** — Groq Whisper STT, Qwen structuring, Bhashini NMT, Device Neural TTS
+- **[Pricing Model](file:///home/ammar/Programs/project-zerotype/artifacts/pricing-model-architecture.md)** — Statutory floor, fair-price corridor, and MRP derivations
+- **[Beckn Backend Quickstart](file:///home/ammar/Programs/project-zerotype/artifacts/backend-quickstart.md)** & **[Deployment Guide](file:///home/ammar/Programs/project-zerotype/artifacts/backend-deployment-guide.md)** — Render, Supabase, UptimeRobot, and reset CLI
+- **[ONDC Requirements](file:///home/ammar/Programs/project-zerotype/artifacts/ondc-requirements.md)** & **[ONDC Workbench Testing Guide](file:///home/ammar/Programs/project-zerotype/artifacts/ondc-workbench-testing-guide.md)** — Beckn v1.2.0 schema & Workbench certification
+- **[Release & Versioning Guide](file:///home/ammar/Programs/project-zerotype/artifacts/release-and-versioning-guide.md)** — Android APK SemVer releases & `APP_ENV` secrets
+- **[Roadmap](file:///home/ammar/Programs/project-zerotype/artifacts/roadmap.md)** — Completed milestones and upcoming work
