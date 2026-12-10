@@ -1723,7 +1723,7 @@ Artisan update instruction:
   }
 
   /// Resolves active System 2 GPU server root (Kaggle GPU when configured, or
-  /// localhost dev BPP when pointing directly at local V3.0).
+  /// localhost dev server when pointing directly at local ai_backend).
   static String get _system2BaseUrl {
     if (AppConstants.kaggleUrl.isNotEmpty) return AppConstants.kaggleUrl;
     final bpp = AppConstants.bppBackendUrl;
