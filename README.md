@@ -88,6 +88,7 @@ PYTHONPATH=. pytest eval/test_product_master_security.py eval/test_system2_engin
 - **[Voice Pipeline](file:///home/ammar/Programs/project-zerotype/artifacts/voice-pipeline-architecture.md)** — Groq Whisper STT, Qwen structuring, Bhashini NMT, Device Neural TTS
 - **[Pricing Model](file:///home/ammar/Programs/project-zerotype/artifacts/pricing-model-architecture.md)** — Statutory floor, fair-price corridor, and MRP derivations
 - **[Beckn Backend Quickstart](file:///home/ammar/Programs/project-zerotype/artifacts/backend-quickstart.md)** & **[Deployment Guide](file:///home/ammar/Programs/project-zerotype/artifacts/backend-deployment-guide.md)** — Render, Supabase, UptimeRobot, and reset CLI
+- **[AI Backend Kaggle Guide](file:///home/ammar/Programs/project-zerotype/artifacts/ai-backend-guide.md)** — Step-by-step Kaggle Dual-T4 setup, tunnel linking, and System 1 + 2 endpoints
 - **[ONDC Requirements](file:///home/ammar/Programs/project-zerotype/artifacts/ondc-requirements.md)** & **[ONDC Workbench Testing Guide](file:///home/ammar/Programs/project-zerotype/artifacts/ondc-workbench-testing-guide.md)** — Beckn v1.2.0 schema & Workbench certification
 - **[Release & Versioning Guide](file:///home/ammar/Programs/project-zerotype/artifacts/release-and-versioning-guide.md)** — Android APK SemVer releases & `APP_ENV` secrets
 - **[Roadmap](file:///home/ammar/Programs/project-zerotype/artifacts/roadmap.md)** — Completed milestones and upcoming work

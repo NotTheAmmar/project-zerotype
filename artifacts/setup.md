@@ -70,7 +70,7 @@ On a Kaggle Notebook with `GPU T4 x 2` and Internet enabled:
 bash ai_backend/kaggle/setup_kaggle.sh
 python ai_backend/kaggle/start_api_tunnel.py
 ```
-Copy the printed `KAGGLE_URL` into `.env` or the in-app GPU settings sheet.
+Copy the printed `KAGGLE_URL` into `.env` or the in-app GPU settings sheet. For full step-by-step instructions and endpoints, see [`ai-backend-guide.md`](file:///home/ammar/Programs/project-zerotype/artifacts/ai-backend-guide.md).
 
 Run offline unit tests locally (only requires `pydantic`, `numpy`, `pillow`, `pytest`):
 ```bash
