@@ -28,7 +28,7 @@
 - [ ] My code adheres to the project's architecture and coding style guidelines.
 - [ ] I have not pushed directly to `main`; this branch is cleanly rebased on `main`.
 - [ ] I have added/updated unit tests where applicable.
-- [ ] All 33+ automated tests pass with 0 failures (`flutter test`).
+- [ ] All automated tests pass with 0 failures (`flutter test`, `beckn_backend/tests`, `ai_backend/eval`).
 - [ ] `flutter analyze` reports zero errors, zero warnings, and zero lints.
 - [ ] **No sensitive credentials or private API keys** are committed in `.env`.
 - [ ] Relevant documentation or artifacts have been updated.

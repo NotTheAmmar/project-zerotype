@@ -49,4 +49,39 @@ app.*.map.json
 
 # Environment variables — keep .env.example, ignore actual secrets
 .env
+.env.*
 !.env.example
+!**/.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Databases, local uploads, & AI runtime artifacts
+*.db
+*.sqlite
+*.sqlite3
+beckn_backend/uploads/
+ai_backend/storage/
+ai_backend/weights/
+ai_backend/*.zip
+ai_backend/**/*.gguf
+ai_backend/**/*.pth
+ai_backend/**/*.pt
+ai_backend/**/*.bin
+ai_backend/**/*.safetensors
+ai_backend/**/*.ckpt
+.ipynb_checkpoints/
+
+# Artifacts scratch/raw data (not versioned)
+artifacts/data/
+artifacts/scratch/

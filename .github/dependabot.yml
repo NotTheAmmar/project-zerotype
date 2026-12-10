@@ -7,9 +7,16 @@ updates:
       interval: "monthly"
     open-pull-requests-limit: 3
 
-  # Maintain Python backend dependencies
+  # Maintain Python Beckn backend dependencies
   - package-ecosystem: "pip"
-    directory: "/backend"
+    directory: "/beckn_backend"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+
+  # Maintain Python AI backend dependencies
+  - package-ecosystem: "pip"
+    directory: "/ai_backend"
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 3

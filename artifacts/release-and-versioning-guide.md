@@ -105,6 +105,6 @@ Once the workflow completes (~3 minutes):
 
 Before tagging a new version for release:
 - [ ] Run `flutter analyze` locally to ensure zero warnings or lints.
-- [ ] Run `flutter test` to ensure all 33+ automated test cases pass.
-- [ ] Verify that the desired backend URL (`BACKEND_URL` and `BPP_BACKEND_URL`) in `.env` is reachable.
+- [ ] Run `flutter test` and backend test suites (`beckn_backend/tests`, `ai_backend/eval`) to ensure all automated checks pass.
+- [ ] Verify that `BPP_BACKEND_URL` in `.env` (and `APP_ENV` GitHub Secret) points to the active Render BPP service.
 - [ ] If bumping versions, update `pubspec.yaml` (e.g. `version: 1.0.1+1`).

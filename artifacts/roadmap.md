@@ -1,0 +1,34 @@
+# BazaarSetu — Implementation Roadmap
+
+---
+
+## Completed
+
+- **Core Mobile Workflow (`lib/`)**:
+  - 23-language onboarding (`LanguageSelectionScreen`) with Single Language and Bilingual display modes.
+  - Open-ended multi-angle camera/gallery capture (`CaptureScreen`) with isolate blur/luminance checks and auto-flash off.
+  - Guided 4-step voice interview (`VoiceScreen`) with Groq `whisper-large-v3-turbo` STT, Qwen structuring, Bhashini NMT translation, and Device Neural TTS readback.
+  - Statutory Floor/Fair/Premium pricing corridor (`PricingCorridor`, `PricingController`) + tactile stock presets and custom dialogs.
+  - Manual edit form, conversational AI voice edits (`CatalogController.applyVoiceUpdate`), and full localized string/TTS coverage.
+  - System 2 UI integration (`System2IntelligenceSection`): live progress banner, duplicate alert, certification seal & technique pills, and verification MCQs.
+  - Background sync (`CatalogController.syncPendingWithBackendAndKaggle`) for offline drafts and deferred Kaggle studio cutouts.
+- **Always-On Beckn BPP Backend (`beckn_backend/`)**:
+  - FastAPI ONDC BPP endpoints (`/beckn/search` -> async `/on_search`, plus protocol ACK handlers for `select`, `init`, `confirm`, `status`, `issue`).
+  - Ed25519 + BLAKE2b-512 ONDC header signing/verification (`app/crypto.py`).
+  - Supabase PostgreSQL + SQLite fallback + dual Supabase Storage buckets (`raw-craft-images` / `processed-craft-images`) with clean cascade deletion.
+  - Render deployment config (`render.yaml`), UptimeRobot keep-alive support, and `scripts/reset_backend.py` CLI.
+- **Dual-GPU AI Backend (`ai_backend/`)**:
+  - **System 1**: Stages A–H pipeline (ingestion, quality gate, BiRefNet-HR FP16 matting, SAM 2 tap refinement, deterministic polish with $\Delta E_{00} < 3.0$, $1200 \times 1200$ canvas rendering with contact shadow, fidelity verification).
+  - **System 2**: Gemma 4 12B QAT structured inference (`cuda:1`), SigLIP encoder (`cuda:0`), ONDC taxonomy grounding (`RET12`/`RET16` -> `RET15`), duplicate visual search, high-res label escalation, and verification MCQ generation.
+- **Engineering & CI/CD**:
+  - Automated CI for Flutter, `beckn_backend`, and `ai_backend` offline tests, CodeQL scanning, Dependabot, and SemVer APK release pipeline.
+
+---
+
+## Next / In Progress
+
+- **Order Lifecycle Implementation (Phase 3)**: Implement full async `on_select`, `on_init`, `on_confirm` (atomic inventory decrement + logistics waybill QR), `on_status`, and `on_issue` callbacks in `beckn_backend/app/routes/beckn_routes.py`.
+- **Artisan Seller Profiles & KYC**: Wire the provisioned `sellers` PostgreSQL table (`beckn_backend/app/db.py`) to an in-app artisan profile/onboarding flow instead of default cluster metadata.
+- **Interactive SAM 2 Tap Refinement UI**: Expose `/v1/jobs/{job_id}/refine` tap-point refinement directly inside the Flutter catalog preview when cutouts need edge touch-ups.
+- **Product-Adaptive Voice Interview (`VoiceScreen`)**: Trigger System 2 earlier (after `CaptureScreen`) when `KAGGLE_URL` is online and translate detected product-specific questions via Bhashini NMT so `VoiceScreen` adapts beyond the fixed 4-step interview (with fallback to the 4-step script when GPU is offline).
+- **Live ONDC Staging Registry Certification**: Enable `ENFORCE_INBOUND_AUTH = True` in `beckn_routes.py` after registering Ed25519 keys with the ONDC Pre-Production Registry.

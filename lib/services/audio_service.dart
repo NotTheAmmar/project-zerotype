@@ -20,6 +20,7 @@ class AudioService {
   FlutterTts get _tts => _ttsInstance ??= FlutterTts();
 
   StreamSubscription<Amplitude>? _amplitudeSub;
+  StreamController<double>? _amplitudeController;
   StreamSubscription<void>? _playerCompleteSub;
   StreamSubscription<PlayerState>? _playerStateSub;
   Completer<void>? _playbackCompleter;
@@ -90,7 +91,10 @@ class AudioService {
     _isRecording = true;
 
     // Stream amplitude in dBFS every 80ms
+    await _amplitudeSub?.cancel();
+    await _amplitudeController?.close();
     final controller = StreamController<double>.broadcast();
+    _amplitudeController = controller;
     _amplitudeSub = _recorder
         .onAmplitudeChanged(const Duration(milliseconds: 80))
         .listen((amp) {
@@ -105,6 +109,8 @@ class AudioService {
     _isRecording = false;
     await _amplitudeSub?.cancel();
     _amplitudeSub = null;
+    await _amplitudeController?.close();
+    _amplitudeController = null;
     final path = await _recorder.stop();
     return path;
   }
@@ -255,6 +261,7 @@ class AudioService {
 
   Future<void> dispose() async {
     await _amplitudeSub?.cancel();
+    await _amplitudeController?.close();
     await _playerCompleteSub?.cancel();
     await _playerStateSub?.cancel();
     if (_playbackCompleter != null && !_playbackCompleter!.isCompleted) {
