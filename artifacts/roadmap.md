@@ -30,4 +30,5 @@
 - **Order Lifecycle Implementation (Phase 3)**: Implement full async `on_select`, `on_init`, `on_confirm` (atomic inventory decrement + logistics waybill QR), `on_status`, and `on_issue` callbacks in `beckn_backend/app/routes/beckn_routes.py`.
 - **Artisan Seller Profiles & KYC**: Wire the provisioned `sellers` PostgreSQL table (`beckn_backend/app/db.py`) to an in-app artisan profile/onboarding flow instead of default cluster metadata.
 - **Interactive SAM 2 Tap Refinement UI**: Expose `/v1/jobs/{job_id}/refine` tap-point refinement directly inside the Flutter catalog preview when cutouts need edge touch-ups.
+- **Product-Adaptive Voice Interview (`VoiceScreen`)**: Trigger System 2 earlier (after `CaptureScreen`) when `KAGGLE_URL` is online and translate detected product-specific questions via Bhashini NMT so `VoiceScreen` adapts beyond the fixed 4-step interview (with fallback to the 4-step script when GPU is offline).
 - **Live ONDC Staging Registry Certification**: Enable `ENFORCE_INBOUND_AUTH = True` in `beckn_routes.py` after registering Ed25519 keys with the ONDC Pre-Production Registry.
