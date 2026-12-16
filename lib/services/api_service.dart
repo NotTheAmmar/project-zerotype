@@ -125,6 +125,9 @@ abstract class ApiService {
     String voiceLanguage = 'hi',
     String primaryLanguage = 'en',
     String? secondaryLanguage = 'hi',
+    String? precomputedRawUrl,
+    String? precomputedStudioUrl,
+    System2StatusResult? precomputedSystem2,
     StageCallback? onStageComplete,
   });
 
@@ -311,6 +314,9 @@ class MockApiService implements ApiService {
     String voiceLanguage = 'hi',
     String primaryLanguage = 'en',
     String? secondaryLanguage = 'hi',
+    String? precomputedRawUrl,
+    String? precomputedStudioUrl,
+    System2StatusResult? precomputedSystem2,
     StageCallback? onStageComplete,
   }) async {
     await Future.delayed(AppConstants.mockStage1Delay);
@@ -1046,6 +1052,9 @@ class LiveApiService implements ApiService {
     String voiceLanguage = 'hi',
     String primaryLanguage = 'en',
     String? secondaryLanguage = 'hi',
+    String? precomputedRawUrl,
+    String? precomputedStudioUrl,
+    System2StatusResult? precomputedSystem2,
     StageCallback? onStageComplete,
   }) async {
     return _processViaBhashini(
@@ -1058,6 +1067,9 @@ class LiveApiService implements ApiService {
       voiceLanguage: voiceLanguage,
       primaryLanguage: primaryLanguage,
       secondaryLanguage: secondaryLanguage,
+      precomputedRawUrl: precomputedRawUrl,
+      precomputedStudioUrl: precomputedStudioUrl,
+      precomputedSystem2: precomputedSystem2,
       onStageComplete: onStageComplete,
     );
   }
@@ -1491,65 +1503,83 @@ Artisan update instruction:
     String voiceLanguage = 'hi',
     String primaryLanguage = 'en',
     String? secondaryLanguage = 'hi',
+    String? precomputedRawUrl,
+    String? precomputedStudioUrl,
+    System2StatusResult? precomputedSystem2,
     StageCallback? onStageComplete,
   }) async {
-    // Stage 0: Raw upload to Render Supabase `raw-craft-images` bucket for ALL photos
-    // (primary + gallery), plus optional BiRefNet-HR studio processing via Kaggle GPU.
+    // Stage 0: Reuse early capture-time raw/studio/System 2 results when present,
+    // otherwise upload primary raw photo & execute BiRefNet + System 2 now.
     onStageComplete?.call(0);
-    String? liveStudioUrl;
-    String? liveRawUrl;
+    String? liveStudioUrl =
+        (precomputedStudioUrl != null && precomputedStudioUrl.isNotEmpty)
+            ? precomputedStudioUrl
+            : null;
+    String? liveRawUrl =
+        (precomputedRawUrl != null && precomputedRawUrl.isNotEmpty)
+            ? precomputedRawUrl
+            : null;
     Future<System2StatusResult?>? system2Future;
+    if (precomputedSystem2 != null && precomputedSystem2.isCompleted) {
+      system2Future = Future.value(precomputedSystem2);
+    }
+
     final liveRawGalleryUrls = <String>[];
     final liveProcessedGalleryUrls = <String>[];
     final extraGallery = (galleryImagePaths ?? const <String>[])
         .where((p) => p.isNotEmpty && p != imagePath)
         .toList();
+    final needsKagglePrimary =
+        imagePath.isNotEmpty && (liveStudioUrl == null || system2Future == null);
     final kaggleOnline =
-        (imagePath.isNotEmpty || extraGallery.isNotEmpty) &&
+        (needsKagglePrimary || extraGallery.isNotEmpty) &&
         await isKaggleHealthy();
 
     if (imagePath.isNotEmpty) {
-      // 1. Upload raw camera photo #1 directly to persistent BPP raw-craft-images bucket.
-      try {
-        final rawUpload = await uploadImageWithDetails(
-          imagePath,
-          imageType: 'raw',
-          catalogId: catalogId,
-          baseUrl: AppConstants.bppBackendUrl,
-        );
-        liveRawUrl = rawUpload?.rawImageUrl ?? rawUpload?.url;
-        debugPrint('[LiveApiService] Render raw upload URL: $liveRawUrl');
-      } catch (e) {
-        debugPrint('[LiveApiService] Raw upload error: $e');
+      if (liveRawUrl == null) {
+        try {
+          final rawUpload = await uploadImageWithDetails(
+            imagePath,
+            imageType: 'raw',
+            catalogId: catalogId,
+            baseUrl: AppConstants.bppBackendUrl,
+          );
+          liveRawUrl = rawUpload?.rawImageUrl ?? rawUpload?.url;
+          debugPrint('[LiveApiService] Render raw upload URL: $liveRawUrl');
+        } catch (e) {
+          debugPrint('[LiveApiService] Raw upload error: $e');
+        }
       }
 
-      // 2. Only call Kaggle BiRefNet if configured and responsive on /health (4s cap).
       if (kaggleOnline) {
-        try {
-          debugPrint(
-            '[LiveApiService] Invoking Kaggle BiRefNet for image: $imagePath',
-          );
-          liveStudioUrl = await processImageWithKaggle(
-            imagePath,
-            catalogId: catalogId,
-            imageType: 'studio',
-          );
-          if (liveStudioUrl == liveRawUrl ||
-              (liveStudioUrl?.contains('/raw-craft-images/') ?? false)) {
-            liveStudioUrl = null;
+        if (liveStudioUrl == null) {
+          try {
+            debugPrint(
+              '[LiveApiService] Invoking Kaggle BiRefNet for image: $imagePath',
+            );
+            liveStudioUrl = await processImageWithKaggle(
+              imagePath,
+              catalogId: catalogId,
+              imageType: 'studio',
+            );
+            if (liveStudioUrl == liveRawUrl ||
+                (liveStudioUrl?.contains('/raw-craft-images/') ?? false)) {
+              liveStudioUrl = null;
+            }
+            debugPrint(
+              '[LiveApiService] Kaggle BiRefNet studio: $liveStudioUrl',
+            );
+          } catch (e) {
+            debugPrint('[LiveApiService] BiRefNet processing error: $e');
           }
-          debugPrint(
-            '[LiveApiService] Kaggle BiRefNet studio: $liveStudioUrl',
-          );
-          if (liveStudioUrl != null &&
-              liveStudioUrl.isNotEmpty &&
-              catalogId != null &&
-              catalogId.isNotEmpty &&
-              _system2BaseUrl.isNotEmpty) {
-            system2Future = _pollSystem2UntilReady(catalogId);
-          }
-        } catch (e) {
-          debugPrint('[LiveApiService] BiRefNet processing error: $e');
+        }
+        if (system2Future == null &&
+            liveStudioUrl != null &&
+            liveStudioUrl.isNotEmpty &&
+            catalogId != null &&
+            catalogId.isNotEmpty &&
+            _system2BaseUrl.isNotEmpty) {
+          system2Future = _pollSystem2UntilReady(catalogId);
         }
       } else {
         debugPrint(

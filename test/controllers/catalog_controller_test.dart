@@ -29,6 +29,9 @@ class FakeApiService implements ApiService {
     String voiceLanguage = 'hi',
     String primaryLanguage = 'en',
     String? secondaryLanguage = 'hi',
+    String? precomputedRawUrl,
+    String? precomputedStudioUrl,
+    System2StatusResult? precomputedSystem2,
     StageCallback? onStageComplete,
   }) async {
     return CatalogProcessResult(

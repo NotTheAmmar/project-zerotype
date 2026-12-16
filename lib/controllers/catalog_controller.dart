@@ -76,6 +76,7 @@ class CatalogController extends ChangeNotifier {
     }.where((c) => c.isNotEmpty).toList();
   }
 
+  ApiService get apiService => _apiService;
   ProcessingStage get stage => _stage;
   CatalogItem? get currentItem => _currentItem;
   CatalogItem? get item => _currentItem;
@@ -341,6 +342,10 @@ class CatalogController extends ChangeNotifier {
     String voiceLanguage = 'hi',
     String primaryLanguage = 'en',
     String? secondaryLanguage = 'hi',
+    String? precomputedCatalogId,
+    String? precomputedRawUrl,
+    String? precomputedStudioUrl,
+    System2StatusResult? precomputedSystem2,
   }) async {
     _stage = ProcessingStage.imageProcessing;
     _errorMessage = null;
@@ -352,7 +357,9 @@ class CatalogController extends ChangeNotifier {
     ]);
     notifyListeners();
 
-    final catalogId = const Uuid().v4();
+    final catalogId = (precomputedCatalogId != null && precomputedCatalogId.isNotEmpty)
+        ? precomputedCatalogId
+        : const Uuid().v4();
 
     try {
       final result = await _apiService.processCatalog(
@@ -365,6 +372,9 @@ class CatalogController extends ChangeNotifier {
         voiceLanguage: voiceLanguage,
         primaryLanguage: primaryLanguage,
         secondaryLanguage: secondaryLanguage,
+        precomputedRawUrl: precomputedRawUrl,
+        precomputedStudioUrl: precomputedStudioUrl,
+        precomputedSystem2: precomputedSystem2,
         onStageComplete: (stage) {
           switch (stage) {
             case 0:

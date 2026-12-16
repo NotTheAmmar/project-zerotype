@@ -1,6 +1,46 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:project_zerotype/controllers/capture_controller.dart';
+import 'package:project_zerotype/models/system2_models.dart';
+import 'package:project_zerotype/services/api_service.dart';
 import 'package:project_zerotype/services/image_service.dart';
+
+class _EarlyAnalysisApi extends MockApiService {
+  @override
+  Future<bool> isKaggleHealthy() async => true;
+
+  @override
+  Future<System2StatusResult?> getSystem2Status(String productId) async {
+    return System2StatusResult(
+      productId: productId,
+      status: 'completed',
+      exportDomainCode: 'ONDC:RET12',
+      voicePrompts: const [
+        VoiceInterviewStep(
+          stepKey: 'story',
+          titleEn: 'Weave Heritage',
+          questionEn: 'Tell buyers about this silk weave.',
+          hintEn: 'e.g. Chanderi border',
+          inputMode: 'story',
+        ),
+        VoiceInterviewStep(
+          stepKey: 'specs',
+          titleEn: 'Saree Length & Care',
+          questionEn: 'Confirm length and wash care.',
+          hintEn: 'e.g. 6.2m with blouse piece',
+          inputMode: 'saree_length',
+        ),
+      ],
+      result: const {
+        'product_identity': {
+          'apparent_product': 'Chanderi Silk Saree',
+        },
+        'ondc_taxonomy': {
+          'category': 'Sarees',
+        },
+      },
+    );
+  }
+}
 
 class FakeImageService extends ImageService {
   String? nextPhotoPath = '/tmp/fake_photo.jpg';
@@ -188,5 +228,30 @@ void main() {
       controller.confirmImage();
       expect(controller.state, equals(CaptureState.confirmed));
     });
+
+    test(
+      'startEarlyAnalysis caches studio URL & System 2 prompts and resets on retake',
+      () async {
+        await controller.capturePhoto();
+        final s2 = await controller.startEarlyAnalysis(
+          _EarlyAnalysisApi(),
+          pollInterval: Duration.zero,
+          maxPolls: 2,
+        );
+
+        expect(s2, isNotNull);
+        expect(controller.earlyCatalogId, isNotEmpty);
+        expect(controller.earlyRawImageUrl, isNotEmpty);
+        expect(controller.earlyStudioImageUrl, contains('photo-artisan-mock-studio'));
+        expect(controller.detectedObject, equals('Chanderi Silk Saree'));
+        expect(controller.earlySystem2Result?.voicePrompts.length, equals(2));
+
+        controller.retake();
+        expect(controller.earlyCatalogId, isNull);
+        expect(controller.earlyRawImageUrl, isNull);
+        expect(controller.earlyStudioImageUrl, isNull);
+        expect(controller.earlySystem2Result, isNull);
+      },
+    );
   });
 }
