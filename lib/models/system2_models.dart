@@ -132,6 +132,59 @@ class System2DuplicateMatch {
       };
 }
 
+class Sam2TapPin {
+  final double normX;
+  final double normY;
+  final bool isForeground;
+
+  const Sam2TapPin({
+    required this.normX,
+    required this.normY,
+    required this.isForeground,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'norm_x': normX,
+    'norm_y': normY,
+    'is_foreground': isForeground,
+  };
+}
+
+class CutoutRefinementResult {
+  final String catalogId;
+  final String assetId;
+  final String studioImageUrl;
+  final String rawImageUrl;
+  final String thumbnailUrl;
+  final String methodUsed;
+  final double latencyMs;
+  final String sellerMessage;
+
+  const CutoutRefinementResult({
+    required this.catalogId,
+    required this.assetId,
+    required this.studioImageUrl,
+    this.rawImageUrl = '',
+    this.thumbnailUrl = '',
+    this.methodUsed = 'SAM2_FP16',
+    this.latencyMs = 0.0,
+    this.sellerMessage = '',
+  });
+
+  factory CutoutRefinementResult.fromJson(Map<String, dynamic> json) {
+    return CutoutRefinementResult(
+      catalogId: json['catalog_id']?.toString() ?? '',
+      assetId: json['asset_id']?.toString() ?? '',
+      studioImageUrl: json['studio_image_url']?.toString() ?? '',
+      rawImageUrl: json['raw_image_url']?.toString() ?? '',
+      thumbnailUrl: json['thumbnail_url']?.toString() ?? '',
+      methodUsed: json['method_used']?.toString() ?? 'SAM2_FP16',
+      latencyMs: (json['latency_ms'] as num?)?.toDouble() ?? 0.0,
+      sellerMessage: json['seller_message']?.toString() ?? '',
+    );
+  }
+}
+
 class VoiceInterviewStep {
   final String stepKey;
   final String titleEn;

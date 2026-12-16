@@ -986,6 +986,77 @@ class CatalogController extends ChangeNotifier {
         .toList();
   }
 
+  /// Calls Kaggle SAM 2 / GrabCut refinement on [_currentItem] and returns the fast preview result.
+  Future<CutoutRefinementResult?> refineCutoutInteractive({
+    required List<Sam2TapPin> points,
+    bool resetToAuto = false,
+    String? sourceRawImagePathOrUrl,
+    String? assetId,
+  }) async {
+    final target = _currentItem;
+    if (target == null) return null;
+    final rawSrc = sourceRawImagePathOrUrl ?? target.rawImagePath;
+    return _apiService.refineCutout(
+      productId: target.id,
+      sourceRawImagePathOrUrl: rawSrc,
+      points: points,
+      resetToAuto: resetToAuto,
+      assetId: assetId,
+    );
+  }
+
+  /// Persists the seller-approved SAM 2 cutout preview URL to Render/Supabase,
+  /// evicts any stale cached images, updates [_currentItem], and syncs the backend DB.
+  Future<bool> saveRefinedCutout({
+    required String previewUrl,
+    int galleryIndex = -1,
+  }) async {
+    final target = _currentItem;
+    if (target == null || previewUrl.isEmpty) return false;
+
+    final imageType = galleryIndex >= 0 ? 'gallery_$galleryIndex' : 'studio';
+    final finalUrl =
+        await _apiService.persistStudioPreviewUrl(
+          previewUrl,
+          catalogId: target.id,
+          imageType: imageType,
+        ) ??
+        previewUrl;
+
+    // Clear stale image cache entries so UI immediately reflects the refined cutout.
+    for (final stale in <String?>[
+      target.studioImagePath,
+      previewUrl,
+      finalUrl,
+    ]) {
+      if (stale != null && stale.startsWith('http')) {
+        try {
+          await NetworkImage(stale).evict();
+        } catch (_) {}
+      }
+    }
+
+    CatalogItem updated;
+    if (galleryIndex >= 0) {
+      final nextGallery = List<String>.from(target.galleryImages);
+      if (galleryIndex < nextGallery.length) {
+        nextGallery[galleryIndex] = finalUrl;
+      } else {
+        nextGallery.add(finalUrl);
+      }
+      updated = target.copyWith(galleryImages: nextGallery);
+    } else {
+      updated = target.copyWith(studioImagePath: finalUrl);
+    }
+
+    _currentItem = updated;
+    await _storageService.saveCatalog(updated);
+    _updateSavedList(updated);
+    notifyListeners();
+    await _syncToBackend(updated);
+    return true;
+  }
+
   CatalogItem _applySystem2Status(
     CatalogItem item,
     System2StatusResult s2, {

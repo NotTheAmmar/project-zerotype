@@ -19,6 +19,7 @@ import '../../services/api_service.dart';
 import '../../services/audio_service.dart';
 import '../../services/bhashini_service.dart';
 import '../widgets/bilingual_text.dart';
+import '../widgets/sam2_refinement_sheet.dart';
 import '../widgets/system2_verification_card.dart';
 
 class CatalogScreen extends StatefulWidget {
@@ -1136,6 +1137,56 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     ),
                   ),
 
+                  // Bottom Left Refine Cutout Chip (drafts with an image only)
+                  if (item.status == CatalogStatus.draft &&
+                      activeImagePath != null &&
+                      activeImagePath.isNotEmpty)
+                    Positioned(
+                      bottom: 10,
+                      left: 10,
+                      child: Material(
+                        color: Colors.black.withValues(alpha: 0.68),
+                        borderRadius: BorderRadius.circular(8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => _openRefineCutoutSheet(
+                            context,
+                            item,
+                            activeImagePath,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 5,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.auto_fix_high_rounded,
+                                  color: Colors.white,
+                                  size: 13,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  AppStrings.pair(
+                                    context,
+                                    en: 'Refine Cutout',
+                                    hi: 'कटआउट सुधारें',
+                                  ),
+                                  style: AppTextStyles.labelSmall.copyWith(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+
                   // Bottom Right Counter Chip
                   Positioned(
                     bottom: 10,
@@ -1283,6 +1334,67 @@ class _CatalogScreenState extends State<CatalogScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _openRefineCutoutSheet(
+    BuildContext context,
+    CatalogItem item,
+    String activeImagePath,
+  ) async {
+    final catalogCtrl = context.read<CatalogController>();
+    final galleryIdx = item.galleryImages.indexOf(activeImagePath);
+    final rawGalleryIdx = item.rawGalleryImages.indexOf(activeImagePath);
+
+    final resolvedGalleryIndex = galleryIdx >= 0
+        ? galleryIdx
+        : (rawGalleryIdx >= 0 ? rawGalleryIdx : -1);
+    final String rawSource = resolvedGalleryIndex >= 0 &&
+            resolvedGalleryIndex < item.rawGalleryImages.length
+        ? item.rawGalleryImages[resolvedGalleryIndex]
+        : (item.rawImagePath ?? activeImagePath);
+    final String? studioPreview = resolvedGalleryIndex >= 0 &&
+            resolvedGalleryIndex < item.galleryImages.length
+        ? item.galleryImages[resolvedGalleryIndex]
+        : item.studioImagePath;
+
+    final saved = await showSam2RefinementSheet(
+      context,
+      rawImagePath: rawSource,
+      studioImagePath: studioPreview,
+      onRequestRefine: ({
+        required points,
+        resetToAuto = false,
+        assetId,
+      }) {
+        return catalogCtrl.refineCutoutInteractive(
+          points: points,
+          resetToAuto: resetToAuto,
+          sourceRawImagePathOrUrl: rawSource,
+          assetId: assetId,
+        );
+      },
+      onSaveCutout: (finalPreviewUrl) {
+        return catalogCtrl.saveRefinedCutout(
+          previewUrl: finalPreviewUrl,
+          galleryIndex: resolvedGalleryIndex,
+        );
+      },
+    );
+
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppStrings.pair(
+              context,
+              en: 'Studio cutout updated & saved!',
+              hi: 'स्टूडियो कटआउट अपडेट और सेव हो गया!',
+            ),
+          ),
+          backgroundColor: AppColors.primaryTeal,
+        ),
+      );
+    }
   }
 
   // ── 2. Title & Tactile Pricing Card ───────────────────────────────────────

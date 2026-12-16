@@ -21,6 +21,7 @@ class ImageUploadResult {
   final String? studioImageUrl;
   final String? thumbnailUrl;
   final String? catalogId;
+  final String? assetId;
 
   const ImageUploadResult({
     this.url,
@@ -28,6 +29,7 @@ class ImageUploadResult {
     this.studioImageUrl,
     this.thumbnailUrl,
     this.catalogId,
+    this.assetId,
   });
 }
 
@@ -205,6 +207,22 @@ abstract class ApiService {
     required CatalogItem item,
     System2StatusResult? system2,
     List<String> targetLanguages = const [],
+  });
+
+  /// Sends interactive SAM 2 keep/remove pins (or resetToAuto) to Kaggle GPU for live cutout refinement.
+  Future<CutoutRefinementResult?> refineCutout({
+    required String productId,
+    String? sourceRawImagePathOrUrl,
+    List<Sam2TapPin> points = const [],
+    bool resetToAuto = false,
+    String? assetId,
+  });
+
+  /// Persists a temporary Kaggle preview studio URL into permanent Render/Supabase storage.
+  Future<String?> persistStudioPreviewUrl(
+    String previewUrl, {
+    required String catalogId,
+    String imageType = 'studio',
   });
 
   factory ApiService() => LiveApiService();
@@ -464,6 +482,36 @@ class MockApiService implements ApiService {
     await Future.delayed(const Duration(milliseconds: 100));
     return _mockCompletedSystem2(productId);
   }
+
+  @override
+  Future<CutoutRefinementResult?> refineCutout({
+    required String productId,
+    String? sourceRawImagePathOrUrl,
+    List<Sam2TapPin> points = const [],
+    bool resetToAuto = false,
+    String? assetId,
+  }) async {
+    await Future.delayed(const Duration(milliseconds: 250));
+    final v = DateTime.now().millisecondsSinceEpoch;
+    return CutoutRefinementResult(
+      catalogId: productId,
+      assetId: assetId ?? 'mock_asset_1',
+      studioImageUrl: 'https://images.unsplash.com/photo-artisan-mock-studio?v=$v',
+      rawImageUrl: sourceRawImagePathOrUrl ?? '',
+      methodUsed: resetToAuto ? 'RESET_TO_BIREFNET_AUTO' : 'SAM2_FP16',
+      latencyMs: 180.0,
+      sellerMessage: resetToAuto
+          ? 'Restored automatic studio cutout.'
+          : 'Refined cutout cleanly.',
+    );
+  }
+
+  @override
+  Future<String?> persistStudioPreviewUrl(
+    String previewUrl, {
+    required String catalogId,
+    String imageType = 'studio',
+  }) async => previewUrl;
 
   @override
   Future<CatalogItem> synthesizeRichDescription({
@@ -855,19 +903,105 @@ class LiveApiService implements ApiService {
 
     // Otherwise Kaggle returned a temporary tunnel URL — copy it into the persistent
     // Render BPP Supabase `processed-craft-images` bucket so it never expires.
-    final persisted = await uploadImageWithDetails(
+    return persistStudioPreviewUrl(
       studioUrl,
+      catalogId: catalogId ?? 'craft_${DateTime.now().millisecondsSinceEpoch}',
       imageType: imageType,
-      catalogId: catalogId,
-      baseUrl: AppConstants.bppBackendUrl,
     );
-    final persistedUrl = persisted?.studioImageUrl ?? persisted?.url;
-    if (persistedUrl != null &&
-        persistedUrl.isNotEmpty &&
-        !persistedUrl.contains('/raw-craft-images/')) {
-      return persistedUrl;
+  }
+
+  @override
+  Future<String?> persistStudioPreviewUrl(
+    String previewUrl, {
+    required String catalogId,
+    String imageType = 'studio',
+  }) async {
+    if (previewUrl.isEmpty) return null;
+    if (previewUrl.contains('supabase.co') &&
+        previewUrl.contains('/processed-craft-images/')) {
+      return previewUrl;
     }
-    return studioUrl;
+    try {
+      final persisted = await uploadImageWithDetails(
+        previewUrl,
+        imageType: imageType,
+        catalogId: catalogId,
+        baseUrl: AppConstants.bppBackendUrl,
+      );
+      final persistedUrl = persisted?.studioImageUrl ?? persisted?.url;
+      if (persistedUrl != null &&
+          persistedUrl.isNotEmpty &&
+          !persistedUrl.contains('/raw-craft-images/')) {
+        return persistedUrl;
+      }
+    } catch (e) {
+      debugPrint('[LiveApiService] persistStudioPreviewUrl failed: $e');
+    }
+    return previewUrl;
+  }
+
+  @override
+  Future<CutoutRefinementResult?> refineCutout({
+    required String productId,
+    String? sourceRawImagePathOrUrl,
+    List<Sam2TapPin> points = const [],
+    bool resetToAuto = false,
+    String? assetId,
+  }) async {
+    final baseUrl = _system2BaseUrl;
+    if (baseUrl.isEmpty || productId.isEmpty) return null;
+
+    Future<http.Response> sendRefine(String? resolvedAssetId) {
+      final uri = Uri.parse('$baseUrl/api/v1/bpp/products/$productId/refine');
+      return http
+          .post(
+            uri,
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'bypass-tunnel-reminder': 'true',
+            },
+            body: jsonEncode({
+              'points': points.map((p) => p.toJson()).toList(),
+              'reset_to_auto': resetToAuto,
+              if (resolvedAssetId != null && resolvedAssetId.isNotEmpty)
+                'asset_id': resolvedAssetId,
+            }),
+          )
+          .timeout(AppConstants.apiTimeout);
+    }
+
+    try {
+      var effectiveAssetId = assetId;
+      var response = await sendRefine(effectiveAssetId);
+
+      // If Kaggle container restarted or product was drafted offline, seed raw image first.
+      if (response.statusCode == 404 &&
+          sourceRawImagePathOrUrl != null &&
+          sourceRawImagePathOrUrl.isNotEmpty) {
+        final seeded = await uploadImageWithDetails(
+          sourceRawImagePathOrUrl,
+          imageType: 'raw',
+          catalogId: productId,
+          baseUrl: baseUrl,
+        );
+        effectiveAssetId ??= seeded?.assetId;
+        if (seeded != null) {
+          response = await sendRefine(effectiveAssetId);
+        }
+      }
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        return CutoutRefinementResult.fromJson(decoded);
+      }
+      debugPrint(
+        '[LiveApiService] refineCutout HTTP ${response.statusCode}: ${response.body}',
+      );
+    } catch (e) {
+      debugPrint('[LiveApiService] refineCutout failed: $e');
+    }
+    return null;
   }
 
   @override
@@ -937,12 +1071,14 @@ class LiveApiService implements ApiService {
             data['studio_image_url'] as String? ?? data['url'] as String?;
         final thumbUrl = data['thumbnail_url'] as String?;
         final catId = data['catalog_id'] as String?;
+        final assetId = data['asset_id'] as String?;
         return ImageUploadResult(
           url: studioUrl ?? data['url'] as String?,
           rawImageUrl: rawUrl,
           studioImageUrl: studioUrl,
           thumbnailUrl: thumbUrl,
           catalogId: catId,
+          assetId: assetId,
         );
       } else {
         debugPrint(

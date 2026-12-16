@@ -258,6 +258,34 @@ class FakeApiService implements ApiService {
       );
 
   @override
+  Future<CutoutRefinementResult?> refineCutout({
+    required String productId,
+    String? sourceRawImagePathOrUrl,
+    List<Sam2TapPin> points = const [],
+    bool resetToAuto = false,
+    String? assetId,
+  }) async {
+    final v = points.length + (resetToAuto ? 0 : 1);
+    return CutoutRefinementResult(
+      catalogId: productId,
+      assetId: assetId ?? 'asset_fake',
+      studioImageUrl:
+          'https://example.com/processed-craft-images/${productId}_refined_$v.webp',
+      rawImageUrl: sourceRawImagePathOrUrl ?? '',
+      methodUsed: resetToAuto ? 'RESET_TO_BIREFNET_AUTO' : 'SAM2_FP16',
+      latencyMs: 95.0,
+    );
+  }
+
+  @override
+  Future<String?> persistStudioPreviewUrl(
+    String previewUrl, {
+    required String catalogId,
+    String imageType = 'studio',
+  }) async =>
+      'https://example.com/processed-craft-images/${catalogId}_${imageType}_saved.webp';
+
+  @override
   Future<CatalogItem> synthesizeRichDescription({
     required CatalogItem item,
     System2StatusResult? system2,
@@ -713,6 +741,32 @@ void main() {
           'verify_certification_seals': ['No Certification Seal'],
         });
         expect(controller.currentItem!.certificationSeals, isEmpty);
+      },
+    );
+
+    test(
+      'SAM 2 refineCutoutInteractive returns preview and saveRefinedCutout persists studio photo',
+      () async {
+        apiService.kaggleHealthy = true;
+        await controller.processCatalog(
+          imagePath: '/tmp/brass_lamp.jpg',
+          audioPath: '/tmp/brass_voice.wav',
+        );
+
+        final res = await controller.refineCutoutInteractive(
+          points: const [Sam2TapPin(normX: 0.4, normY: 0.5, isForeground: true)],
+        );
+        expect(res, isNotNull);
+        expect(res!.studioImageUrl, contains('_refined_'));
+
+        final saved = await controller.saveRefinedCutout(
+          previewUrl: res.studioImageUrl,
+        );
+        expect(saved, isTrue);
+        expect(
+          controller.currentItem!.studioImagePath,
+          contains('studio_saved.webp'),
+        );
       },
     );
   });
