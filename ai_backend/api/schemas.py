@@ -6,9 +6,13 @@ Pydantic contracts for Amar's Flutter application.
 from __future__ import annotations
 from enum import Enum
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
-from system2.schemas import ProductIntelligenceOutput, ProductMCQ
+from system2.schemas import (
+    ProductIntelligenceOutput,
+    ProductMCQ,
+    VoiceInterviewStep,
+)
 
 class JobStatus(str, Enum):
     UPLOADED = "UPLOADED"
@@ -60,10 +64,42 @@ class BatchUploadResponse(BaseModel):
     status: JobStatus = JobStatus.UPLOADED
     message: str = "Batch of multi-angle images accepted for background processing."
 
-class TapRefineRequest(BaseModel):
+class TapPoint(BaseModel):
     norm_x: float = Field(..., ge=0.0, le=1.0, description="Normalized X coordinate (0.0 to 1.0)")
     norm_y: float = Field(..., ge=0.0, le=1.0, description="Normalized Y coordinate (0.0 to 1.0)")
+    is_foreground: bool = Field(True, description="True for Keep (+), False for Remove (-)")
+
+
+class TapRefineRequest(BaseModel):
+    norm_x: Optional[float] = Field(None, ge=0.0, le=1.0, description="Normalized X coordinate (0.0 to 1.0)")
+    norm_y: Optional[float] = Field(None, ge=0.0, le=1.0, description="Normalized Y coordinate (0.0 to 1.0)")
     is_foreground: bool = Field(True, description="True if foreground tap, False if background tap")
+    points: List[TapPoint] = Field(default_factory=list, description="Full set of keep/remove pins for SAM 2")
+    asset_id: Optional[str] = Field(None, description="Optional asset_id inside the product bundle")
+    reset_to_auto: bool = Field(False, description="Restore original automatic BiRefNet cutout")
+
+    @model_validator(mode="after")
+    def validate_points_or_reset(self) -> "TapRefineRequest":
+        if self.reset_to_auto:
+            return self
+        if self.points:
+            return self
+        if self.norm_x is not None and self.norm_y is not None:
+            return self
+        raise ValueError("Provide either points, both norm_x and norm_y, or reset_to_auto=True.")
+
+
+class CutoutRefineResponse(BaseModel):
+    status: str = "REFINED"
+    catalog_id: str
+    asset_id: str
+    raw_image_url: str
+    studio_image_url: str
+    thumbnail_url: str
+    fidelity: FidelityInfo
+    latency_ms: float
+    method_used: str
+    seller_message: str
 
 class SellerApprovalRequest(BaseModel):
     seller_approved: bool = Field(..., description="True for 'Sahi Hai', False for rejection")
@@ -206,6 +242,7 @@ class System2StatusResponse(BaseModel):
     needs_seller_review: List[str] = Field(default_factory=list)
     duplicate_matches: List[DuplicateCandidateInfo] = Field(default_factory=list)
     verification_questions: List[ProductMCQ] = Field(default_factory=list)
+    voice_prompts: List[VoiceInterviewStep] = Field(default_factory=list)
     catalog_specs: Dict[str, Any] = Field(default_factory=dict)
     result: Optional[ProductIntelligenceOutput] = None
 

@@ -43,9 +43,10 @@ class ModelConfig:
         )
     )
     
-    # SAM 2 Fallback settings
+    # SAM 2 Interactive Refinement settings
     sam2_config_name: str = "sam2.1_hiera_b+.yaml"
     sam2_weights_path: Path = field(default_factory=lambda: KAGGLE_INPUT_DIR / "sam2" / "sam2.1_hiera_base_plus.pt")
+    sam2_hf_model_id: str = os.getenv("SAM2_HF_MODEL", "facebook/sam2.1-hiera-small")
     
     # Dual GPU allocation
     gpu_primary: int = 0    # cuda:0

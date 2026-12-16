@@ -9,9 +9,18 @@ echo "=== Checking Python & CUDA Compiler ==="
 python3 --version
 which nvcc && nvcc --version || echo "WARNING: nvcc not in PATH"
 
-echo "=== Installing System 1, SigLIP & FastAPI Dependencies ==="
-pip install -q --upgrade pip
-pip install -q einops timm scikit-image opencv-python-headless pydantic fastapi uvicorn python-multipart huggingface_hub transformers sentencepiece protobuf
+echo "=== Installing System 1, SigLIP, SAM 2 & FastAPI Dependencies ==="
+# Constrain numpy/pillow/protobuf so Kaggle's preinstalled packages (numba, gradio, ydf) stay compatible.
+pip install -q --no-warn-conflicts \
+    einops timm scikit-image opencv-python-headless pydantic fastapi uvicorn \
+    python-multipart huggingface_hub transformers sentencepiece \
+    hydra-core iopath omegaconf \
+    "numpy<2.3" "pillow<13" "protobuf<7"
+
+echo "=== Ensuring SAM 2.1 Interactive Refinement ==="
+if ! python3 -c "import sam2" 2>/dev/null; then
+    SAM2_BUILD_CUDA=0 pip install -q --no-deps --no-warn-conflicts git+https://github.com/facebookresearch/sam2.git
+fi
 
 echo "=== Ensuring llama-cpp-python with CUDA Support (Prebuilt Wheel) ==="
 if ! python3 -c '
@@ -78,20 +87,26 @@ if py_tag == "cp313":
 
     if [ -n "$WHEEL_URL" ]; then
         echo "Installing prebuilt CUDA wheel: $WHEEL_URL"
-        pip install -q --no-cache-dir --force-reinstall "$WHEEL_URL"
+        pip install -q --no-cache-dir --force-reinstall --no-deps "$WHEEL_URL"
+        pip install -q --no-warn-conflicts "diskcache>=5.6.1" "jinja2>=2.11.3" "typing-extensions>=4.5.0" "numpy<2.3"
     else
         echo "No prebuilt wheel matched; falling back to abetlen cu124 / source CUDA build..."
-        pip install -q --only-binary=:all: --force-reinstall llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu124 \
-          || CMAKE_ARGS="-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=75" FORCE_CMAKE=1 pip install --no-cache-dir --force-reinstall llama-cpp-python
+        pip install -q --only-binary=:all: --force-reinstall --no-deps llama-cpp-python --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cu124 \
+          || CMAKE_ARGS="-DGGML_CUDA=on -DCMAKE_CUDA_ARCHITECTURES=75" FORCE_CMAKE=1 pip install --no-cache-dir --force-reinstall --no-deps llama-cpp-python
     fi
 fi
 
-echo "=== Verifying Gemma4ChatHandler, GPU Offload & CUDA Devices ==="
+echo "=== Verifying Gemma4ChatHandler, SAM 2, GPU Offload & CUDA Devices ==="
 python3 -c '
 import ctypes
 from pathlib import Path
 import torch
 import llama_cpp
+try:
+    from sam2.sam2_image_predictor import SAM2ImagePredictor
+    print("SAM 2 Predictor available:", SAM2ImagePredictor.__name__)
+except Exception as e:
+    print("WARNING: SAM 2 import failed (GrabCut fallback will be used):", e)
 try:
     from llama_cpp._ggml import ggml_backend_load_all_from_path
     llama_cpp.llama_backend_init()
