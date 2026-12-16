@@ -132,6 +132,43 @@ class System2DuplicateMatch {
       };
 }
 
+class VoiceInterviewStep {
+  final String stepKey;
+  final String titleEn;
+  final String questionEn;
+  final String hintEn;
+  final String inputMode;
+
+  const VoiceInterviewStep({
+    required this.stepKey,
+    required this.titleEn,
+    required this.questionEn,
+    required this.hintEn,
+    this.inputMode = 'generic_craft',
+  });
+
+  factory VoiceInterviewStep.fromJson(Map<String, dynamic> json) {
+    return VoiceInterviewStep(
+      stepKey: json['step_key']?.toString() ?? json['stepKey']?.toString() ?? 'story',
+      titleEn: json['title_en']?.toString() ?? json['titleEn']?.toString() ?? '',
+      questionEn: json['question_en']?.toString() ?? json['questionEn']?.toString() ?? '',
+      hintEn: json['hint_en']?.toString() ?? json['hintEn']?.toString() ?? '',
+      inputMode:
+          json['input_mode']?.toString() ??
+          json['inputMode']?.toString() ??
+          'generic_craft',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'step_key': stepKey,
+    'title_en': titleEn,
+    'question_en': questionEn,
+    'hint_en': hintEn,
+    'input_mode': inputMode,
+  };
+}
+
 class System2StatusResult {
   final String productId;
   final String status; // queued | processing | completed | failed
@@ -140,6 +177,7 @@ class System2StatusResult {
   final List<String> needsSellerReview;
   final List<System2DuplicateMatch> duplicateMatches;
   final List<System2Mcq> verificationQuestions;
+  final List<VoiceInterviewStep> voicePrompts;
   final Map<String, dynamic> catalogSpecs;
   final Map<String, dynamic>? result;
   final String? error;
@@ -152,10 +190,13 @@ class System2StatusResult {
     this.needsSellerReview = const [],
     this.duplicateMatches = const [],
     this.verificationQuestions = const [],
+    this.voicePrompts = const [],
     this.catalogSpecs = const {},
     this.result,
     this.error,
   });
+
+  bool get hasTextAndSealsBlock => result?['text_and_seals'] is Map;
 
   bool get isCompleted => status == 'completed';
   bool get isTerminal => status == 'completed' || status == 'failed';
@@ -227,6 +268,7 @@ class System2StatusResult {
     final rawReview = json['needs_seller_review'] as List<dynamic>? ?? const [];
     final rawDupes = json['duplicate_matches'] as List<dynamic>? ?? const [];
     final rawMcqs = json['verification_questions'] as List<dynamic>? ?? const [];
+    final rawVoice = json['voice_prompts'] as List<dynamic>? ?? const [];
     final rawSpecs = json['catalog_specs'];
 
     return System2StatusResult(
@@ -242,6 +284,10 @@ class System2StatusResult {
       verificationQuestions: rawMcqs
           .whereType<Map<String, dynamic>>()
           .map(System2Mcq.fromJson)
+          .toList(),
+      voicePrompts: rawVoice
+          .whereType<Map<String, dynamic>>()
+          .map(VoiceInterviewStep.fromJson)
           .toList(),
       catalogSpecs: rawSpecs is Map<String, dynamic>
           ? Map<String, dynamic>.from(rawSpecs)

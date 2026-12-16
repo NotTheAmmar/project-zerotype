@@ -46,12 +46,48 @@ class _System2IntelligenceSectionState
   @override
   void didUpdateWidget(covariant System2IntelligenceSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.item.id != widget.item.id ||
-        oldWidget.item.verificationQuestions.length !=
-            widget.item.verificationQuestions.length) {
+    if (oldWidget.item.id != widget.item.id) {
+      _selectedAnswers.clear();
+      _customActive.clear();
       _justVerified = false;
       _seedInitialAnswers(widget.item);
+      return;
     }
+
+    final questionsChanged =
+        oldWidget.item.verificationQuestions.length !=
+        widget.item.verificationQuestions.length;
+    final sealsChanged = !_listEquals(
+      oldWidget.item.certificationSeals,
+      widget.item.certificationSeals,
+    );
+    if (questionsChanged) {
+      _justVerified = false;
+    }
+    if (questionsChanged || sealsChanged) {
+      _syncAnswersFromItem(widget.item);
+    }
+  }
+
+  bool _listEquals(List<String> a, List<String> b) {
+    if (a.length != b.length) return false;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  void _syncAnswersFromItem(CatalogItem item) {
+    for (final q in item.verificationQuestions) {
+      if (item.catalogSpecs.containsKey(q.questionId)) {
+        _selectedAnswers[q.questionId] = item.catalogSpecs[q.questionId];
+      } else if (q.questionId == 'verify_certification_seals') {
+        _selectedAnswers[q.questionId] = item.certificationSeals.isNotEmpty
+            ? List<String>.from(item.certificationSeals)
+            : const ['No Certification Seal'];
+      }
+    }
+    _seedInitialAnswers(item);
   }
 
   void _seedInitialAnswers(CatalogItem item) {

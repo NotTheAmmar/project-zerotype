@@ -40,6 +40,39 @@ class _CatalogScreenState extends State<CatalogScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _catalogCtrl = context.read<CatalogController>();
+    final langCtrl = context.read<LanguageController>();
+    final langCodes = <String>[
+      langCtrl.primaryLanguageCode,
+      if (langCtrl.secondaryLanguageCode != null &&
+          langCtrl.secondaryLanguageCode!.isNotEmpty)
+        langCtrl.secondaryLanguageCode!,
+    ];
+    _catalogCtrl?.setPreferredLanguages(langCodes);
+
+    final watchedItem = context.watch<CatalogController>().item;
+    if (watchedItem != null) {
+      _syncLocalTrackers(watchedItem);
+    }
+  }
+
+  void _syncLocalTrackers(CatalogItem item) {
+    _quantity = item.availableQuantity;
+    if (_lastItemId != item.id) {
+      _lastItemId = item.id;
+      _selectedThumb = 0;
+      _selectedTier = _inferTier(item.pricing);
+    }
+  }
+
+  String _inferTier(PricingCorridor? p) {
+    if (p == null) return 'fair';
+    if (p.fairPrice == p.floorPrice && p.floorPrice != p.premiumPrice) {
+      return 'floor';
+    }
+    if (p.fairPrice == p.premiumPrice && p.premiumPrice != p.floorPrice) {
+      return 'premium';
+    }
+    return 'fair';
   }
 
   @override
@@ -54,19 +87,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final item = context.read<CatalogController>().currentItem;
       if (item != null && mounted) {
-        final p = item.pricing;
-        String tier = 'fair';
-        if (p != null) {
-          if (p.fairPrice == p.floorPrice && p.floorPrice != p.premiumPrice) {
-            tier = 'floor';
-          } else if (p.fairPrice == p.premiumPrice &&
-              p.premiumPrice != p.floorPrice) {
-            tier = 'premium';
-          }
-        }
         setState(() {
+          _lastItemId = item.id;
           _quantity = item.availableQuantity;
-          _selectedTier = tier;
+          _selectedTier = _inferTier(item.pricing);
         });
       }
     });
@@ -247,15 +271,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
   Widget build(BuildContext context) {
     final catalogCtrl = context.watch<CatalogController>();
     final item = catalogCtrl.item;
-
-    // Sync local UI trackers whenever item changes or is updated externally (e.g. voice/manual edit)
-    if (item != null) {
-      _quantity = item.availableQuantity;
-      if (_lastItemId != item.id) {
-        _lastItemId = item.id;
-        _selectedThumb = 0;
-      }
-    }
 
     if (item == null) {
       return Scaffold(
@@ -2233,7 +2248,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
           // Bilingual / Multilingual Story description
           BilingualText(
-            english: item.descriptionEn ?? 'Authentic handcrafted product made with traditional techniques and generational artisan skill.',
+            english: (item.descriptionEn?.trim().isNotEmpty == true)
+                ? item.descriptionEn!
+                : 'Authentic handcrafted product made with traditional techniques and generational artisan skill.',
             local: item.descriptionHi,
             translations: item.localizedDescriptions,
             englishStyle: AppTextStyles.body.copyWith(

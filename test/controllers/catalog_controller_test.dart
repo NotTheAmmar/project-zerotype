@@ -238,8 +238,38 @@ class FakeApiService implements ApiService {
                   answers['verify_primary_material']?.toString() ?? 'Chanderi Silk',
             },
           ],
+          if (answers.containsKey('verify_certification_seals'))
+            'text_and_seals': {
+              'certification_seals':
+                  (answers['verify_certification_seals'] is List
+                          ? (answers['verify_certification_seals'] as List)
+                          : [answers['verify_certification_seals']])
+                      .where(
+                        (e) =>
+                            e != null &&
+                            !e.toString().toLowerCase().contains('no certification'),
+                      )
+                      .toList(),
+            },
         },
       );
+
+  @override
+  Future<CatalogItem> synthesizeRichDescription({
+    required CatalogItem item,
+    System2StatusResult? system2,
+    List<String> targetLanguages = const [],
+  }) async {
+    final enrichedEn =
+        '${item.descriptionEn ?? ''} ${(system2?.materialNames ?? const []).join(", ")}'.trim();
+    return item.copyWith(
+      descriptionEn: enrichedEn.isNotEmpty ? enrichedEn : item.descriptionEn,
+      localizedDescriptions: {
+        ...item.localizedDescriptions,
+        if (enrichedEn.isNotEmpty) 'en': enrichedEn,
+      },
+    );
+  }
 }
 
 class FakeBhashiniService extends BhashiniService {
@@ -669,6 +699,17 @@ void main() {
           controller.currentItem!.craftAttributes?.dimensions,
           equals('Medium Tabletop (6 - 12 in)'),
         );
+        // Preserves existing voice narrative instead of overwriting with System 2 short caption.
+        expect(
+          controller.currentItem!.descriptionEn,
+          contains('Pure Chanderi silk with zari work'),
+        );
+
+        // Selecting "No Certification Seal" clears previously predicted seals.
+        await controller.submitSystem2VerificationAnswers({
+          'verify_certification_seals': ['No Certification Seal'],
+        });
+        expect(controller.currentItem!.certificationSeals, isEmpty);
       },
     );
   });

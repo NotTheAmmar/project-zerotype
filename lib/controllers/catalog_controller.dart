@@ -51,6 +51,30 @@ class CatalogController extends ChangeNotifier {
   bool _isVerifyingSystem2 = false;
   bool _disposed = false;
   String? _errorMessage;
+  List<String> _preferredLanguageCodes = const ['en', 'hi'];
+  final Set<String> _activeSystem2Polls = {};
+
+  /// Records the user's selected UI languages so background System 2 synthesis
+  /// translates enriched titles/descriptions into the active language pair.
+  void setPreferredLanguages(List<String> languageCodes) {
+    final normalized = languageCodes
+        .map((c) => c.trim())
+        .where((c) => c.isNotEmpty)
+        .toSet()
+        .toList();
+    if (normalized.isEmpty) return;
+    _preferredLanguageCodes = normalized;
+  }
+
+  List<String> _targetLanguagesFor(CatalogItem item) {
+    return <String>{
+      ..._preferredLanguageCodes,
+      ...item.localizedDescriptions.keys,
+      ...item.localizedTitles.keys,
+      'en',
+      'hi',
+    }.where((c) => c.isNotEmpty).toList();
+  }
 
   ProcessingStage get stage => _stage;
   CatalogItem? get currentItem => _currentItem;
@@ -118,6 +142,9 @@ class CatalogController extends ChangeNotifier {
               catalogSpecs: remote.catalogSpecs.isNotEmpty
                   ? remote.catalogSpecs
                   : localItem.catalogSpecs,
+              voiceTranscript: (remote.voiceTranscript?.isNotEmpty == true)
+                  ? remote.voiceTranscript
+                  : localItem.voiceTranscript,
             );
             _savedCatalogs[idx] = merged;
             await _storageService.saveCatalog(merged);
@@ -289,6 +316,19 @@ class CatalogController extends ChangeNotifier {
     _currentItem = item;
     _stage = ProcessingStage.done;
     notifyListeners();
+    if (item.system2Status == 'queued' || item.system2Status == 'processing') {
+      _startSystem2PollIfNeeded(item.id);
+    }
+  }
+
+  void _startSystem2PollIfNeeded(String productId) {
+    if (productId.isEmpty || _activeSystem2Polls.contains(productId)) return;
+    _activeSystem2Polls.add(productId);
+    unawaited(
+      _pollSystem2InBackground(productId).whenComplete(() {
+        _activeSystem2Polls.remove(productId);
+      }),
+    );
   }
 
   /// Main pipeline: takes captured image + recorded audio → produces CatalogItem
@@ -305,6 +345,11 @@ class CatalogController extends ChangeNotifier {
     _stage = ProcessingStage.imageProcessing;
     _errorMessage = null;
     _publishSuccess = false;
+    setPreferredLanguages([
+      primaryLanguage,
+      if (secondaryLanguage != null && secondaryLanguage.isNotEmpty)
+        secondaryLanguage,
+    ]);
     notifyListeners();
 
     final catalogId = const Uuid().v4();
@@ -360,6 +405,7 @@ class CatalogController extends ChangeNotifier {
         pricing: result.pricing,
         availableQuantity: result.spokenQuantity ?? 1,
         status: CatalogStatus.draft,
+        voiceTranscript: result.voiceTranscript,
       );
 
       if (result.system2Result != null) {
@@ -391,7 +437,11 @@ class CatalogController extends ChangeNotifier {
           result.catalogId!.isNotEmpty &&
           result.system2Result != null &&
           !result.system2Result!.isTerminal) {
-        unawaited(_pollSystem2InBackground(effectiveCatalogId));
+        _startSystem2PollIfNeeded(effectiveCatalogId);
+      } else if (result.system2Result == null &&
+          result.studioImagePath != null &&
+          result.studioImagePath!.isNotEmpty) {
+        _startSystem2PollIfNeeded(effectiveCatalogId);
       }
     } catch (e) {
       _stage = ProcessingStage.error;
@@ -798,7 +848,10 @@ class CatalogController extends ChangeNotifier {
     for (int i = 0; i < 12; i++) {
       await Future.delayed(const Duration(seconds: 2));
       if (_disposed || _currentItem?.id != productId) return;
-      final updated = await refreshSystem2Status(productId: productId);
+      final updated = await refreshSystem2Status(
+        productId: productId,
+        syncToBackend: true,
+      );
       if (updated &&
           (_currentItem?.system2Status == 'completed' ||
               _currentItem?.system2Status == 'failed')) {
@@ -808,7 +861,10 @@ class CatalogController extends ChangeNotifier {
   }
 
   /// Polls `/api/v1/system2/status/{productId}` and merges enrichment onto `_currentItem`.
-  Future<bool> refreshSystem2Status({String? productId}) async {
+  Future<bool> refreshSystem2Status({
+    String? productId,
+    bool syncToBackend = true,
+  }) async {
     final target = _currentItem;
     final id = productId ?? target?.id;
     if (id == null || id.isEmpty) return false;
@@ -816,10 +872,22 @@ class CatalogController extends ChangeNotifier {
       final statusResult = await _apiService.getSystem2Status(id);
       if (statusResult == null || _disposed) return false;
       if (_currentItem != null && _currentItem!.id == id) {
-        _currentItem = _applySystem2Status(_currentItem!, statusResult);
+        var nextItem = _applySystem2Status(_currentItem!, statusResult);
+        if (statusResult.isCompleted && statusResult.result != null) {
+          nextItem = await _apiService.synthesizeRichDescription(
+            item: nextItem,
+            system2: statusResult,
+            targetLanguages: _targetLanguagesFor(nextItem),
+          );
+        }
+        if (_disposed || _currentItem?.id != id) return true;
+        _currentItem = nextItem;
         await _storageService.saveCatalog(_currentItem!);
         _updateSavedList(_currentItem!);
         notifyListeners();
+        if (syncToBackend && statusResult.isCompleted) {
+          await _syncToBackend(_currentItem!);
+        }
       }
       return true;
     } catch (e) {
@@ -829,7 +897,7 @@ class CatalogController extends ChangeNotifier {
   }
 
   /// Submits seller answers to System 2 product-specific verification MCQs
-  /// (`/api/v1/system2/verify/{productId}`) and updates listing fields & review badges.
+  /// (`/api/v1/system2/verify/{productId}`) and updates listing fields, descriptions & review badges.
   Future<bool> submitSystem2VerificationAnswers(
     Map<String, dynamic> answers,
   ) async {
@@ -845,8 +913,14 @@ class CatalogController extends ChangeNotifier {
       );
       if (_disposed) return false;
 
+      var nextItem = target;
       if (updated != null) {
-        _currentItem = _applySystem2Status(target, updated);
+        nextItem = _applySystem2Status(
+          target,
+          updated,
+          sealsExplicitlyAnswered: answers.containsKey('verify_certification_seals'),
+          answeredSealsValue: answers['verify_certification_seals'],
+        );
       } else {
         final resolvedPaths = target.verificationQuestions
             .where((q) => answers.containsKey(q.questionId))
@@ -855,12 +929,26 @@ class CatalogController extends ChangeNotifier {
         final remainingReview = target.needsSellerReview
             .where((path) => !resolvedPaths.contains(path))
             .toList();
-        _currentItem = target.copyWith(
+        final nextSeals = answers.containsKey('verify_certification_seals')
+            ? _parseSealAnswer(answers['verify_certification_seals'])
+            : target.certificationSeals;
+        nextItem = target.copyWith(
           needsSellerReview: remainingReview,
+          certificationSeals: nextSeals,
           catalogSpecs: {...target.catalogSpecs, ...answers},
         );
       }
 
+      if (updated?.isCompleted != false) {
+        nextItem = await _apiService.synthesizeRichDescription(
+          item: nextItem,
+          system2: updated,
+          targetLanguages: _targetLanguagesFor(nextItem),
+        );
+      }
+      if (_disposed) return false;
+
+      _currentItem = nextItem;
       await _storageService.saveCatalog(_currentItem!);
       _updateSavedList(_currentItem!);
       await _syncToBackend(_currentItem!);
@@ -874,10 +962,26 @@ class CatalogController extends ChangeNotifier {
     }
   }
 
+  static List<String> _parseSealAnswer(dynamic raw) {
+    final items = raw is List ? raw : [raw];
+    return items
+        .where((e) => e != null)
+        .map((e) => e.toString().trim())
+        .where(
+          (s) =>
+              s.isNotEmpty &&
+              !s.toLowerCase().contains('no certification') &&
+              s.toLowerCase() != 'none',
+        )
+        .toList();
+  }
+
   CatalogItem _applySystem2Status(
     CatalogItem item,
-    System2StatusResult s2,
-  ) {
+    System2StatusResult s2, {
+    bool sealsExplicitlyAnswered = false,
+    dynamic answeredSealsValue,
+  }) {
     final existingAttrs = item.craftAttributes ?? const CraftAttributes();
     final s2Materials = s2.materialNames;
     final mergedSpecs = {...item.catalogSpecs, ...s2.catalogSpecs};
@@ -908,14 +1012,28 @@ class CatalogController extends ChangeNotifier {
 
     final techniques = s2.craftTechniques;
     final seals = s2.certificationSeals;
+    final List<String> resolvedSeals;
+    if (sealsExplicitlyAnswered && !s2.hasTextAndSealsBlock) {
+      resolvedSeals = _parseSealAnswer(answeredSealsValue);
+    } else if (s2.hasTextAndSealsBlock) {
+      resolvedSeals = seals;
+    } else {
+      resolvedSeals = seals.isNotEmpty ? seals : item.certificationSeals;
+    }
+
+    final existingDescEn = item.descriptionEn?.trim();
+    final resolvedDescEn =
+        (existingDescEn != null && existingDescEn.isNotEmpty)
+            ? existingDescEn
+            : ((s2.descriptionEn != null && s2.descriptionEn!.trim().isNotEmpty)
+                ? s2.descriptionEn!.trim()
+                : item.descriptionEn);
 
     return item.copyWith(
-      titleEn: (s2.titleEn != null && s2.titleEn!.isNotEmpty)
-          ? s2.titleEn
+      titleEn: (s2.titleEn != null && s2.titleEn!.trim().isNotEmpty)
+          ? s2.titleEn!.trim()
           : item.titleEn,
-      descriptionEn: (s2.descriptionEn != null && s2.descriptionEn!.isNotEmpty)
-          ? s2.descriptionEn
-          : item.descriptionEn,
+      descriptionEn: resolvedDescEn,
       craftAttributes: updatedAttrs,
       craftTechnique: techniques.isNotEmpty
           ? techniques.map(_formatTagLabel).join(', ')
@@ -923,7 +1041,7 @@ class CatalogController extends ChangeNotifier {
       system2Status: s2.status,
       exportDomainCode: s2.domainCode ?? item.exportDomainCode,
       needsSellerReview: s2.needsSellerReview,
-      certificationSeals: seals.isNotEmpty ? seals : item.certificationSeals,
+      certificationSeals: resolvedSeals,
       craftTechniques:
           techniques.isNotEmpty ? techniques : item.craftTechniques,
       verificationQuestions: s2.verificationQuestions.isNotEmpty

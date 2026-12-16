@@ -49,6 +49,7 @@ class CatalogProcessResult {
   final int? spokenQuantity;
   final String? catalogId;
   final System2StatusResult? system2Result;
+  final String? voiceTranscript;
 
   const CatalogProcessResult({
     this.titleEn,
@@ -68,21 +69,27 @@ class CatalogProcessResult {
     this.spokenQuantity,
     this.catalogId,
     this.system2Result,
+    this.voiceTranscript,
   });
 
   CatalogProcessResult copyWith({
+    String? titleEn,
+    String? titleHi,
+    String? descriptionEn,
+    String? descriptionHi,
     Map<String, String>? localizedTitles,
     Map<String, String>? localizedDescriptions,
     List<String>? rawGalleryImages,
     List<String>? galleryImages,
     String? catalogId,
     System2StatusResult? system2Result,
+    String? voiceTranscript,
   }) {
     return CatalogProcessResult(
-      titleEn: titleEn,
-      titleHi: titleHi,
-      descriptionEn: descriptionEn,
-      descriptionHi: descriptionHi,
+      titleEn: titleEn ?? this.titleEn,
+      titleHi: titleHi ?? this.titleHi,
+      descriptionEn: descriptionEn ?? this.descriptionEn,
+      descriptionHi: descriptionHi ?? this.descriptionHi,
       localizedTitles: localizedTitles ?? this.localizedTitles,
       localizedDescriptions:
           localizedDescriptions ?? this.localizedDescriptions,
@@ -97,6 +104,7 @@ class CatalogProcessResult {
       spokenQuantity: spokenQuantity,
       catalogId: catalogId ?? this.catalogId,
       system2Result: system2Result ?? this.system2Result,
+      voiceTranscript: voiceTranscript ?? this.voiceTranscript,
     );
   }
 }
@@ -186,6 +194,14 @@ abstract class ApiService {
   Future<System2StatusResult?> submitSystem2McqAnswers({
     required String productId,
     required Map<String, dynamic> answers,
+  });
+
+  /// Synthesizes a rich product description & localized title/description maps
+  /// combining both the seller's voice story and verified System 2 visual attributes.
+  Future<CatalogItem> synthesizeRichDescription({
+    required CatalogItem item,
+    System2StatusResult? system2,
+    List<String> targetLanguages = const [],
   });
 
   factory ApiService() => LiveApiService();
@@ -442,6 +458,13 @@ class MockApiService implements ApiService {
     await Future.delayed(const Duration(milliseconds: 100));
     return _mockCompletedSystem2(productId);
   }
+
+  @override
+  Future<CatalogItem> synthesizeRichDescription({
+    required CatalogItem item,
+    System2StatusResult? system2,
+    List<String> targetLanguages = const [],
+  }) async => item;
 
   @override
   Future<System2StatusResult?> submitSystem2McqAnswers({
@@ -1654,27 +1677,69 @@ Artisan update instruction:
       );
     }
 
+    final storedTranscript =
+        nativeTranscript.isNotEmpty ? nativeTranscript : transcriptForQwen;
+    result = result.copyWith(voiceTranscript: storedTranscript);
+
     if (system2Future != null) {
       final s2Result = await system2Future;
-      result = mergeSystem2IntoProcessResult(
-        result,
-        catalogId: catalogId,
-        system2: s2Result,
-      );
+      if (s2Result != null) {
+        result = mergeSystem2IntoProcessResult(
+          result,
+          catalogId: catalogId,
+          system2: s2Result,
+        );
+        if (s2Result.isCompleted) {
+          final seedItem = CatalogItem(
+            id: result.catalogId ?? catalogId ?? 'craft',
+            createdAt: DateTime.now(),
+            titleEn: result.titleEn,
+            titleHi: result.titleHi,
+            descriptionEn: result.descriptionEn,
+            descriptionHi: result.descriptionHi,
+            craftAttributes: result.craftAttributes,
+            pricing: result.pricing,
+            certificationSeals: s2Result.certificationSeals,
+            craftTechniques: s2Result.craftTechniques,
+            catalogSpecs: s2Result.catalogSpecs,
+            voiceTranscript: storedTranscript,
+          );
+          final enriched = await synthesizeRichDescription(
+            item: seedItem,
+            system2: s2Result,
+            targetLanguages: {
+              primaryLanguage,
+              ?secondaryLanguage,
+              'hi',
+              'en',
+            }.where((c) => c.isNotEmpty).toList(),
+          );
+          result = result.copyWith(
+            titleEn: enriched.titleEn,
+            titleHi: enriched.titleHi,
+            descriptionEn: enriched.descriptionEn,
+            descriptionHi: enriched.descriptionHi,
+            localizedTitles: enriched.localizedTitles,
+            localizedDescriptions: enriched.localizedDescriptions,
+          );
+        }
+      }
     }
 
     // Populate localizedTitles & localizedDescriptions for selected languages
     final locTitles = <String, String>{
-      if (result.titleEn != null && result.titleEn!.isNotEmpty)
-        'en': result.titleEn!,
-      if (result.titleHi != null && result.titleHi!.isNotEmpty)
-        'hi': result.titleHi!,
+      ...result.localizedTitles,
+      if (result.titleEn != null && result.titleEn!.trim().isNotEmpty)
+        'en': result.titleEn!.trim(),
+      if (result.titleHi != null && result.titleHi!.trim().isNotEmpty)
+        'hi': result.titleHi!.trim(),
     };
     final locDescs = <String, String>{
-      if (result.descriptionEn != null && result.descriptionEn!.isNotEmpty)
-        'en': result.descriptionEn!,
-      if (result.descriptionHi != null && result.descriptionHi!.isNotEmpty)
-        'hi': result.descriptionHi!,
+      ...result.localizedDescriptions,
+      if (result.descriptionEn != null && result.descriptionEn!.trim().isNotEmpty)
+        'en': result.descriptionEn!.trim(),
+      if (result.descriptionHi != null && result.descriptionHi!.trim().isNotEmpty)
+        'hi': result.descriptionHi!.trim(),
     };
 
     if (AppConstants.bhashiniApiKey.isNotEmpty) {
@@ -1771,15 +1836,19 @@ Artisan update instruction:
           genericName: system2.apparentProduct,
         );
 
+    final existingDescEn = base.descriptionEn?.trim();
+    final s2DescEn = system2.descriptionEn?.trim();
+    final chosenDescEn =
+        (existingDescEn != null && existingDescEn.isNotEmpty)
+            ? existingDescEn
+            : ((s2DescEn != null && s2DescEn.isNotEmpty) ? s2DescEn : null);
+
     return CatalogProcessResult(
-      titleEn: (system2.titleEn != null && system2.titleEn!.isNotEmpty)
-          ? system2.titleEn
+      titleEn: (system2.titleEn != null && system2.titleEn!.trim().isNotEmpty)
+          ? system2.titleEn!.trim()
           : base.titleEn,
       titleHi: base.titleHi,
-      descriptionEn:
-          (system2.descriptionEn != null && system2.descriptionEn!.isNotEmpty)
-              ? system2.descriptionEn
-              : base.descriptionEn,
+      descriptionEn: chosenDescEn,
       descriptionHi: base.descriptionHi,
       localizedTitles: base.localizedTitles,
       localizedDescriptions: base.localizedDescriptions,
@@ -1794,7 +1863,203 @@ Artisan update instruction:
       spokenQuantity: base.spokenQuantity,
       catalogId: catalogId ?? system2.productId,
       system2Result: system2,
+      voiceTranscript: base.voiceTranscript,
     );
+  }
+
+  /// Combines the seller's voice narrative with verified System 2 visual attributes
+  /// (materials, techniques, seals, specs) and localizes across [targetLanguages].
+  @override
+  Future<CatalogItem> synthesizeRichDescription({
+    required CatalogItem item,
+    System2StatusResult? system2,
+    List<String> targetLanguages = const [],
+  }) async {
+    final baseTitleEn = (system2?.titleEn?.trim().isNotEmpty == true)
+        ? system2!.titleEn!.trim()
+        : (item.titleEn?.trim() ?? '');
+    String newTitleEn = baseTitleEn;
+    String newTitleHi = item.titleHi?.trim() ?? '';
+    String newDescEn = '';
+    String newDescHi = '';
+
+    final voiceStory = (item.voiceTranscript?.trim().isNotEmpty == true)
+        ? item.voiceTranscript!.trim()
+        : (item.descriptionEn?.trim() ?? '');
+    final materials = (system2?.materialNames.isNotEmpty == true)
+        ? system2!.materialNames
+        : (item.craftAttributes?.materials ?? const <String>[]);
+    final techniques = (system2?.craftTechniques.isNotEmpty == true)
+        ? system2!.craftTechniques
+        : item.craftTechniques;
+    final seals = (system2?.hasTextAndSealsBlock == true)
+        ? system2!.certificationSeals
+        : item.certificationSeals;
+    final specsMap = <String, dynamic>{
+      ...item.catalogSpecs,
+      ...?system2?.catalogSpecs,
+    };
+
+    if (AppConstants.qwenApiKey.isNotEmpty) {
+      try {
+        final contextPayload = {
+          'product_name': system2?.apparentProduct ??
+              item.craftAttributes?.genericName ??
+              baseTitleEn,
+          'title_en': baseTitleEn,
+          'voice_narrative': voiceStory,
+          'category': system2?.ondcCategory ?? item.craftAttributes?.category,
+          'materials': materials,
+          'craft_techniques': techniques,
+          'primary_color': system2?.primaryColor,
+          'certification_seals': seals,
+          'dimensions': item.craftAttributes?.dimensions,
+          'net_quantity': item.craftAttributes?.netQuantity,
+          'catalog_specs': specsMap,
+        };
+        final j = await _postQwenJson(
+          _qwenSynthesisInstruction,
+          jsonEncode(contextPayload),
+        );
+        final qTitleEn = _nonEmpty(j['title_en']);
+        final qTitleHi = _nonEmpty(j['title_hi']);
+        final qDescEn = _nonEmpty(j['description_en']);
+        final qDescHi = _nonEmpty(j['description_hi']);
+        if (qTitleEn != null) newTitleEn = qTitleEn;
+        if (qTitleHi != null) newTitleHi = qTitleHi;
+        if (qDescEn != null) newDescEn = qDescEn;
+        if (qDescHi != null) newDescHi = qDescHi;
+      } catch (e) {
+        debugPrint('[LiveApiService] Rich description synthesis fallback: $e');
+      }
+    }
+
+    if (newDescEn.isEmpty) {
+      newDescEn = _composeDeterministicDescriptionEn(
+        item: item,
+        system2: system2,
+        materials: materials,
+        techniques: techniques,
+        seals: seals,
+        specsMap: specsMap,
+      );
+    }
+
+    if (newTitleHi.isEmpty &&
+        newTitleEn.isNotEmpty &&
+        AppConstants.bhashiniApiKey.isNotEmpty) {
+      try {
+        newTitleHi = await _bhashiniService.translate(
+          newTitleEn,
+          sourceLanguage: 'en',
+          targetLanguage: 'hi',
+        );
+      } catch (_) {}
+    }
+    if (newDescHi.isEmpty &&
+        newDescEn.isNotEmpty &&
+        AppConstants.bhashiniApiKey.isNotEmpty) {
+      try {
+        newDescHi = await _bhashiniService.translate(
+          newDescEn,
+          sourceLanguage: 'en',
+          targetLanguage: 'hi',
+        );
+      } catch (_) {}
+    }
+    if (newDescHi.isEmpty) {
+      newDescHi = (item.descriptionHi?.trim().isNotEmpty == true)
+          ? item.descriptionHi!.trim()
+          : 'कुशल भारतीय कारीगर द्वारा पारंपरिक विधि से हस्तनिर्मित उत्कृष्ट शिल्प उत्पाद।';
+    }
+
+    final langs = <String>{
+      ...item.localizedTitles.keys,
+      ...item.localizedDescriptions.keys,
+      ...targetLanguages,
+    }.where((c) => c.isNotEmpty).toList();
+
+    final locMaps = await buildUpdatedLocalizedMaps(
+      oldItem: item,
+      newTitleEn: newTitleEn,
+      newTitleHi: newTitleHi,
+      newDescEn: newDescEn,
+      newDescHi: newDescHi,
+      targetLanguages: langs,
+      bhashiniService: _bhashiniService,
+    );
+
+    return item.copyWith(
+      titleEn: newTitleEn.isNotEmpty ? newTitleEn : item.titleEn,
+      titleHi: newTitleHi.isNotEmpty ? newTitleHi : item.titleHi,
+      descriptionEn: newDescEn,
+      descriptionHi: newDescHi,
+      localizedTitles: locMaps.titles,
+      localizedDescriptions: locMaps.descriptions,
+    );
+  }
+
+  static String _composeDeterministicDescriptionEn({
+    required CatalogItem item,
+    System2StatusResult? system2,
+    required List<String> materials,
+    required List<String> techniques,
+    required List<String> seals,
+    required Map<String, dynamic> specsMap,
+  }) {
+    final parts = <String>[];
+    final voiceDesc = item.descriptionEn?.trim();
+    final visualCaption = system2?.descriptionEn?.trim();
+    final productLabel =
+        system2?.apparentProduct ?? item.titleEn ?? 'Handcrafted Artisan Item';
+
+    if (voiceDesc != null &&
+        voiceDesc.isNotEmpty &&
+        voiceDesc != visualCaption &&
+        !voiceDesc.startsWith('Handcrafted ') &&
+        !voiceDesc.startsWith('Authentic handcrafted product made with')) {
+      parts.add(voiceDesc.endsWith('.') ? voiceDesc : '$voiceDesc.');
+    } else if (item.voiceTranscript != null &&
+        item.voiceTranscript!.trim().isNotEmpty &&
+        !item.voiceTranscript!.contains('Handmade artisan craft with natural')) {
+      final v = item.voiceTranscript!.trim();
+      parts.add(v.endsWith('.') ? v : '$v.');
+    } else {
+      parts.add(
+        'Thoughtfully handcrafted $productLabel reflecting authentic Indian artisan skill and heritage craftsmanship.',
+      );
+    }
+
+    final attrBits = <String>[
+      if (materials.isNotEmpty) 'Crafted from ${materials.join(", ")}',
+      if (techniques.isNotEmpty)
+        'featuring ${techniques.map((t) => t.replaceAll("_", " ")).join(", ")} detailing',
+      if (system2?.primaryColor != null && system2!.primaryColor!.isNotEmpty)
+        'in ${system2.primaryColor} tones',
+    ];
+    if (attrBits.isNotEmpty) {
+      parts.add('${attrBits.join(' ')}.');
+    }
+
+    final specParts = <String>[
+      if (item.craftAttributes?.dimensions?.trim().isNotEmpty == true)
+        'Dimensions: ${item.craftAttributes!.dimensions!.trim()}',
+      for (final e in specsMap.entries)
+        if (e.value != null &&
+            e.value.toString().trim().isNotEmpty &&
+            !e.key.startsWith('verify_'))
+          '${e.key.replaceAll("_", " ")}: ${e.value}',
+      if (seals.isNotEmpty) 'Verified marks: ${seals.join(", ")}',
+    ];
+    if (specParts.isNotEmpty) {
+      parts.add('${specParts.join(' · ')}.');
+    } else if (visualCaption != null &&
+        visualCaption.isNotEmpty &&
+        !parts.join(' ').contains(visualCaption)) {
+      parts.add(visualCaption.endsWith('.') ? visualCaption : '$visualCaption.');
+    }
+
+    return parts.join(' ').replaceAll(RegExp(r'\s+'), ' ').trim();
   }
 
   Future<System2StatusResult?> _pollSystem2UntilReady(
@@ -1940,7 +2205,10 @@ Artisan update instruction:
     );
   }
 
-  Future<Map<String, dynamic>> _extractWithQwen(String transcript) async {
+  Future<Map<String, dynamic>> _postQwenJson(
+    String systemInstruction,
+    String userContent,
+  ) async {
     final apiKey = AppConstants.qwenApiKey;
     final model = AppConstants.qwenModel;
     final uri = Uri.parse(AppConstants.qwenApiUrl);
@@ -1953,11 +2221,8 @@ Artisan update instruction:
     final payload = {
       'model': model,
       'messages': [
-        {'role': 'system', 'content': _qwenSystemInstruction},
-        {
-          'role': 'user',
-          'content': transcript.isNotEmpty ? transcript : 'Handmade artisan craft with natural raw materials and traditional technique.',
-        },
+        {'role': 'system', 'content': systemInstruction},
+        {'role': 'user', 'content': userContent},
       ],
       'temperature': 0.2,
       'response_format': {'type': 'json_object'},
@@ -1969,7 +2234,7 @@ Artisan update instruction:
 
     if (response.statusCode != 200) {
       throw Exception(
-        'Qwen extraction failed (${response.statusCode}): ${response.body}',
+        'Qwen request failed (${response.statusCode}): ${response.body}',
       );
     }
 
@@ -1992,19 +2257,31 @@ Artisan update instruction:
     return jsonDecode(cleanJson) as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> _extractWithQwen(String transcript) async {
+    final userPrompt = transcript.isNotEmpty
+        ? transcript
+        : 'Handmade artisan craft with natural raw materials and traditional technique.';
+    return _postQwenJson(_qwenSystemInstruction, userPrompt);
+  }
+
+  static String? _nonEmpty(dynamic v) {
+    final s = v?.toString().trim();
+    return (s != null && s.isNotEmpty && s.toLowerCase() != 'null') ? s : null;
+  }
+
   static CatalogProcessResult resultFromQwenExtraction(
     Map<String, dynamic> j, {
     required String descHiFallback,
     String? studioImagePath,
     String? rawImagePath,
   }) {
-    final commodity = j['commodity_name']?.toString();
-    final craftType = j['craft_type']?.toString();
-    final material = j['material']?.toString();
-    final workType = j['work_type']?.toString();
-    final netQty = j['net_quantity']?.toString() ?? '1 unit';
+    final commodity = _nonEmpty(j['commodity_name']);
+    final craftType = _nonEmpty(j['craft_type']);
+    final material = _nonEmpty(j['material']);
+    final workType = _nonEmpty(j['work_type']);
+    final netQty = _nonEmpty(j['net_quantity']) ?? '1 unit';
     final location =
-        j['cluster_location']?.toString() ?? 'Pune Rural Cluster, Maharashtra';
+        _nonEmpty(j['cluster_location']) ?? 'Pune Rural Cluster, Maharashtra';
 
     final pricingInputs = j['pricing_inputs'] is Map
         ? (j['pricing_inputs'] as Map)
@@ -2014,8 +2291,8 @@ Artisan update instruction:
 
     final spokenPrice = _parseInt(j['spoken_price']);
     final spokenQty = _parseInt(j['spoken_quantity']);
-    final dimensions = j['dimensions']?.toString();
-    final weight = j['weight']?.toString();
+    final dimensions = _nonEmpty(j['dimensions']);
+    final weight = _nonEmpty(j['weight']);
 
     final pricing = PricingCorridor.compute(
       rawMaterialCost: rawCost,
@@ -2025,18 +2302,18 @@ Artisan update instruction:
     );
 
     final titleEn =
-        j['title_en']?.toString() ??
+        _nonEmpty(j['title_en']) ??
         (craftType != null && commodity != null
             ? '$craftType $commodity'
-            : 'Handmade $commodity');
-    final titleHi = j['title_hi']?.toString() ?? 'हस्तनिर्मित उत्पाद';
+            : (commodity != null ? 'Handmade $commodity' : 'Handcrafted Artisan Item'));
+    final titleHi = _nonEmpty(j['title_hi']) ?? 'हस्तनिर्मित उत्पाद';
     final descEn =
-        j['description_en']?.toString() ??
-        'Authentic handcrafted product made with traditional techniques.${workType != null ? " Technique: $workType." : ""} Pure $material, delicately crafted by generational artisans.';
+        _nonEmpty(j['description_en']) ??
+        'Authentic handcrafted ${commodity ?? 'product'} made with traditional techniques.${workType != null ? " Technique: $workType." : ""} ${material != null ? "Crafted from $material" : "Crafted with natural materials"} by generational artisans.';
     final descHi =
-        j['description_hi']?.toString() ??
-        (descHiFallback.isNotEmpty
-            ? descHiFallback
+        _nonEmpty(j['description_hi']) ??
+        (descHiFallback.trim().isNotEmpty
+            ? descHiFallback.trim()
             : 'पारंपरिक कारीगरी द्वारा निर्मित सुंदर हस्तशिल्प उत्पाद।');
 
     final materialsList = <String>[];
@@ -2125,4 +2402,20 @@ Rules:
 1. Extract numerical values as integers (e.g. 350, not "₹350").
 2. If the seller does not state a price or quantity, return null for spoken_price and spoken_quantity.
 3. Return ONLY the JSON object.
+''';
+
+const String _qwenSynthesisInstruction = '''
+You are an expert Indian craft catalog copywriter for BazaarSetu ONDC.
+Given JSON combining the artisan's voice story and verified visual product attributes (materials, craft techniques, color, certification seals, and confirmed specs), write a unified, rich product listing in English and simple conversational Hindi.
+
+Return ONLY valid JSON:
+{
+  "title_en": "Concise SEO title (max 70 chars)",
+  "title_hi": "Simple natural Hindi title in Devanagari",
+  "description_en": "Rich 65-110 word description weaving together the artisan's craft story with exact materials, craft techniques, dimensions/specs, and verified marks.",
+  "description_hi": "Warm natural Hindi description in Devanagari covering both the story and verified specs using everyday words."
+}
+Rules:
+1. Never invent seals or facts that are not in the input JSON.
+2. Output ONLY the JSON object.
 ''';

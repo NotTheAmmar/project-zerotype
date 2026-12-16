@@ -97,6 +97,12 @@ class _ExploreScreenState extends State<ExploreScreen> {
         final q = _searchQuery.toLowerCase();
         final titleEn = (item.titleEn ?? '').toLowerCase();
         final titleHi = (item.titleHi ?? '').toLowerCase();
+        final locTitlesText = item.localizedTitles.values
+            .map((v) => v.toLowerCase())
+            .join(' ');
+        final locDescsText = item.localizedDescriptions.values
+            .map((v) => v.toLowerCase())
+            .join(' ');
         final cat = (item.craftAttributes?.category ?? '').toLowerCase();
         final cluster = (item.craftAttributes?.clusterLocation ?? '')
             .toLowerCase();
@@ -106,6 +112,8 @@ class _ExploreScreenState extends State<ExploreScreen> {
         final matches =
             titleEn.contains(q) ||
             titleHi.contains(q) ||
+            locTitlesText.contains(q) ||
+            locDescsText.contains(q) ||
             cat.contains(q) ||
             cluster.contains(q) ||
             materials.contains(q);
@@ -1275,9 +1283,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                         ),
                         const SizedBox(height: 8),
                         BilingualText(
-                          english:
-                              item.descriptionEn ??
-                              'Handcrafted artisan product.',
+                          english: (item.descriptionEn?.trim().isNotEmpty == true)
+                              ? item.descriptionEn!
+                              : 'Handcrafted artisan product.',
                           local: item.descriptionHi,
                           translations: item.localizedDescriptions,
                           englishStyle: AppTextStyles.body.copyWith(

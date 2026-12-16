@@ -56,6 +56,7 @@ class CatalogItem {
   final List<System2Mcq> verificationQuestions;
   final List<System2DuplicateMatch> duplicateMatches;
   final Map<String, dynamic> catalogSpecs;
+  final String? voiceTranscript;
 
   const CatalogItem({
     required this.id,
@@ -91,6 +92,7 @@ class CatalogItem {
     this.verificationQuestions = const [],
     this.duplicateMatches = const [],
     this.catalogSpecs = const {},
+    this.voiceTranscript,
   });
 
   CatalogItem copyWith({
@@ -127,6 +129,7 @@ class CatalogItem {
     List<System2Mcq>? verificationQuestions,
     List<System2DuplicateMatch>? duplicateMatches,
     Map<String, dynamic>? catalogSpecs,
+    String? voiceTranscript,
   }) {
     return CatalogItem(
       id: id ?? this.id,
@@ -164,22 +167,28 @@ class CatalogItem {
           verificationQuestions ?? this.verificationQuestions,
       duplicateMatches: duplicateMatches ?? this.duplicateMatches,
       catalogSpecs: catalogSpecs ?? this.catalogSpecs,
+      voiceTranscript: voiceTranscript ?? this.voiceTranscript,
     );
+  }
+
+  static String? _nonEmpty(dynamic v) {
+    final s = v?.toString().trim();
+    return (s != null && s.isNotEmpty) ? s : null;
   }
 
   String? titleFor(String code) {
     final t = localizedTitles[code]?.trim();
     if (t != null && t.isNotEmpty) return t;
-    if (code == 'en') return titleEn;
-    if (code == 'hi') return titleHi;
+    if (code == 'en') return _nonEmpty(titleEn);
+    if (code == 'hi') return _nonEmpty(titleHi);
     return null;
   }
 
   String? descriptionFor(String code) {
     final d = localizedDescriptions[code]?.trim();
     if (d != null && d.isNotEmpty) return d;
-    if (code == 'en') return descriptionEn;
-    if (code == 'hi') return descriptionHi;
+    if (code == 'en') return _nonEmpty(descriptionEn);
+    if (code == 'hi') return _nonEmpty(descriptionHi);
     return null;
   }
 
@@ -218,6 +227,7 @@ class CatalogItem {
         verificationQuestions.map((q) => q.toJson()).toList(),
     'duplicateMatches': duplicateMatches.map((d) => d.toJson()).toList(),
     'catalogSpecs': catalogSpecs,
+    'voiceTranscript': voiceTranscript,
   };
 
   factory CatalogItem.fromJson(Map<String, dynamic> json) => CatalogItem(
@@ -306,6 +316,7 @@ class CatalogItem {
                 json['catalogSpecs'] as Map<String, dynamic>,
               )
             : const {},
+    voiceTranscript: _nonEmpty(json['voiceTranscript']),
   );
 
   factory CatalogItem.fromBppListing(Map<String, dynamic> raw) {
@@ -388,16 +399,24 @@ class CatalogItem {
         ? CatalogStatus.draft
         : CatalogStatus.published;
 
-    final locTitles =
-        (json['localized_titles'] as Map<String, dynamic>? ??
-                json['localizedTitles'] as Map<String, dynamic>?)
-            ?.map((k, v) => MapEntry(k, v.toString())) ??
-        const <String, String>{};
-    final locDescs =
-        (json['localized_descriptions'] as Map<String, dynamic>? ??
-                json['localizedDescriptions'] as Map<String, dynamic>?)
-            ?.map((k, v) => MapEntry(k, v.toString())) ??
-        const <String, String>{};
+    final rawLocTitles =
+        json['localized_titles'] as Map<String, dynamic>? ??
+        json['localizedTitles'] as Map<String, dynamic>?;
+    final locTitles = <String, String>{
+      if (rawLocTitles != null)
+        for (final entry in rawLocTitles.entries)
+          if (entry.value != null && entry.value.toString().trim().isNotEmpty)
+            entry.key: entry.value.toString().trim(),
+    };
+    final rawLocDescs =
+        json['localized_descriptions'] as Map<String, dynamic>? ??
+        json['localizedDescriptions'] as Map<String, dynamic>?;
+    final locDescs = <String, String>{
+      if (rawLocDescs != null)
+        for (final entry in rawLocDescs.entries)
+          if (entry.value != null && entry.value.toString().trim().isNotEmpty)
+            entry.key: entry.value.toString().trim(),
+    };
 
     final rawCost = (json['raw_material_cost'] as num?)?.round();
     final laborDays = (json['labor_days'] as num?)?.toInt() ?? 1;
@@ -407,12 +426,14 @@ class CatalogItem {
       createdAt: json['created_at'] != null
           ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
           : DateTime.now(),
-      titleEn: json['title_en'] as String? ?? json['titleEn'] as String?,
-      titleHi: json['title_hi'] as String? ?? json['titleHi'] as String?,
+      titleEn: _nonEmpty(json['title_en']) ?? _nonEmpty(json['titleEn']),
+      titleHi: _nonEmpty(json['title_hi']) ?? _nonEmpty(json['titleHi']),
       descriptionEn:
-          json['description_en'] as String? ?? json['descriptionEn'] as String?,
+          _nonEmpty(json['description_en']) ?? _nonEmpty(json['descriptionEn']),
       descriptionHi:
-          json['description_hi'] as String? ?? json['descriptionHi'] as String?,
+          _nonEmpty(json['description_hi']) ?? _nonEmpty(json['descriptionHi']),
+      voiceTranscript:
+          _nonEmpty(json['voice_transcript']) ?? _nonEmpty(json['voiceTranscript']),
       localizedTitles: locTitles,
       localizedDescriptions: locDescs,
       rawImagePath: rawImg,
