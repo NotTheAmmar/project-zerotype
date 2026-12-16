@@ -879,7 +879,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
               const SizedBox(height: 8),
               _buildNetworkDetailRow(
                 'ONDC Category',
-                '${item.craftAttributes?.category ?? "Craft"} (ONDC:RET12)',
+                '${item.craftAttributes?.category ?? "Craft"} (${item.exportDomainCode ?? item.craftAttributes?.categoryId ?? "ONDC:RET12"})',
               ),
               const SizedBox(height: 8),
               _buildNetworkDetailRow(
@@ -1118,25 +1118,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
                           ),
                         ),
                       ],
-                    ),
-                  ),
-
-                  // Top Right Heart Button
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.favorite_border_rounded,
-                        color: AppColors.secondaryTerracotta,
-                        size: 18,
-                      ),
                     ),
                   ),
 
@@ -2423,9 +2404,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   // ── 4. Meet the Artisan Card ───────────────────────────────────────────────
   Widget _buildMeetArtisanCard(CatalogItem item) {
-    final artisanName = item.craftAttributes?.artisanName ?? 'Savita Patil';
+    final artisanName = item.craftAttributes?.artisanName ?? 'BazaarSetu Artisan';
     final location =
-        item.craftAttributes?.clusterLocation ?? 'Pune, Maharashtra';
+        item.craftAttributes?.clusterLocation ?? 'India Craft Cluster';
+    final category = item.craftAttributes?.category;
+    final technique = item.craftTechnique;
+    final artisanRole = (category != null && category.isNotEmpty)
+        ? '$category Artisan'
+        : 'Verified Craft Artisan';
+    final craftNote = (technique != null && technique.isNotEmpty)
+        ? 'Crafted using $technique techniques at $location.'
+        : 'Handcrafted directly by $artisanName at $location with authentic regional materials.';
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -2521,7 +2510,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                         ),
                       ),
                       Text(
-                        'Traditional Potter & Artisan',
+                        artisanRole,
                         style: AppTextStyles.caption.copyWith(fontSize: 12),
                       ),
                       Row(
@@ -2565,7 +2554,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 ),
                 Expanded(
                   child: Text(
-                    'Made by hand with traditional generational clay techniques. Every diya carries the fragrance of our soil and Diwali prayers.',
+                    craftNote,
                     style: AppTextStyles.body.copyWith(
                       color: AppColors.textPrimary,
                       fontSize: 13,
@@ -2764,80 +2753,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Audio Readback Bar
-          GestureDetector(
-            onTap: () {
-              if (catalogCtrl.isSpeaking) {
-                catalogCtrl.stopReadback();
-              } else {
-                final langCtrl = context.read<LanguageController>();
-                final voiceLang = langCtrl.voiceLanguageCode;
-                catalogCtrl.speakReadback(
-                  languageCode: voiceLang,
-                  ttsLocale: langCtrl.languageByCode(voiceLang).ttsLocale,
-                );
-              }
-            },
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.warmSand),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: catalogCtrl.isSpeaking
-                          ? AppColors.alertRed
-                          : AppColors.primaryTeal,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      catalogCtrl.isSpeaking
-                          ? Icons.stop_rounded
-                          : Icons.headphones_outlined,
-                      size: 16,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      catalogCtrl.isSpeaking
-                          ? AppStrings.pair(
-                              context,
-                              en: 'Playing... (Tap to stop)',
-                              hi: 'सुनाई दे रहा है... (रोकने के लिए दबाएं)',
-                            )
-                          : AppStrings.pair(
-                              context,
-                              en: 'Listen to audio summary',
-                              hi: 'सुनें: ऑडियो पुष्टि',
-                            ),
-                      style: AppTextStyles.labelSmall.copyWith(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    catalogCtrl.isSpeaking ? 'Stop' : 'Play',
-                    style: AppTextStyles.labelSmall.copyWith(
-                      color: catalogCtrl.isSpeaking
-                          ? AppColors.alertRed
-                          : AppColors.primaryTeal,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
           if (item.status == CatalogStatus.published)
             Row(
               children: [

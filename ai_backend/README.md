@@ -131,6 +131,4 @@ ai_backend/
 │   ├── dataset_manifest.json      # Product-to-image manifest
 │   └── raw/                       # Unmodified craft photographs
 ├── eval/                          # Benchmarks, golden dataset, and offline/live test suites
-├── kaggle/                        # Kaggle setup script, batch runner, and tunnel launcher
-├── System1_DOD.txt                # System 1 Definition of Done reference
-└── V3_plan.txt                    # AI/ML 9-system architectural blueprint
+└── kaggle/                        # Kaggle setup script, batch runner, and tunnel launcher

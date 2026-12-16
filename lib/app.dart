@@ -10,7 +10,6 @@ import 'views/screens/catalog_screen.dart';
 import 'views/screens/language_selection_screen.dart';
 import 'views/screens/processing_screen.dart';
 import 'views/screens/voice_screen.dart';
-import 'views/screens/welcome_screen.dart';
 
 class BazaarSetuApp extends StatelessWidget {
   const BazaarSetuApp({super.key});
@@ -27,7 +26,6 @@ class BazaarSetuApp extends StatelessWidget {
           ? AppRoutes.languageSelection
           : AppRoutes.explore,
       routes: {
-        AppRoutes.welcome: (_) => const WelcomeScreen(),
         AppRoutes.languageSelection: (_) =>
             const LanguageSelectionScreen(isInitialSetup: true),
         AppRoutes.explore: (_) => const ExploreScreen(),

@@ -283,16 +283,6 @@ class FakeAudioService extends AudioService {
   }
 
   @override
-  Future<void> speakCatalogSummary({
-    required String? titleHi,
-    required int? fairPrice,
-    required String? category,
-    List<String>? materials,
-    int? laborDays,
-    String? descriptionHi,
-  }) async {}
-
-  @override
   Future<void> stopTts() async {}
 
   @override

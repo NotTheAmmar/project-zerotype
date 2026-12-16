@@ -8,7 +8,6 @@ class AppConstants {
       'https://project-zerotype-bpp.onrender.com';
 
   static String? _customKaggleUrl;
-  static String? _customQwenApiKey;
 
   static Future<void> loadCustomConfig() async {
     try {
@@ -25,7 +24,6 @@ class AppConstants {
       } else {
         _customKaggleUrl = null;
       }
-      _customQwenApiKey = prefs.getString('custom_qwen_api_key');
     } catch (_) {}
   }
 
@@ -41,22 +39,6 @@ class AppConstants {
     await prefs.remove('custom_backend_url');
   }
 
-  /// Legacy alias kept for compatibility — sets the optional Kaggle GPU URL
-  /// without ever hijacking the persistent Render BPP / Supabase backend.
-  static Future<void> setCustomBackendUrl(String url) =>
-      setCustomKaggleUrl(url);
-
-  static Future<void> setCustomQwenApiKey(String key) async {
-    final prefs = await SharedPreferences.getInstance();
-    final cleanKey = key.trim();
-    _customQwenApiKey = cleanKey.isNotEmpty ? cleanKey : null;
-    if (_customQwenApiKey != null) {
-      await prefs.setString('custom_qwen_api_key', _customQwenApiKey!);
-    } else {
-      await prefs.remove('custom_qwen_api_key');
-    }
-  }
-
   static String? _getEnv(String key) {
     if (!dotenv.isInitialized) return null;
     return dotenv.env[key];
@@ -65,22 +47,13 @@ class AppConstants {
   static String _trimTrailingSlash(String url) =>
       url.trim().replaceAll(RegExp(r'/+$'), '');
 
-  // API
-  static String get baseUrl =>
-      _getEnv('API_BASE_URL') ?? 'https://api.bazaarsetu.in/v1';
-
   static Duration get apiTimeout => const Duration(seconds: 120);
 
   // AI Extraction (Qwen LLM)
   static String get aiExtractionProvider =>
       _getEnv('AI_EXTRACTION_PROVIDER')?.toLowerCase() ?? 'qwen';
 
-  static String get qwenApiKey {
-    if (_customQwenApiKey != null && _customQwenApiKey!.isNotEmpty) {
-      return _customQwenApiKey!;
-    }
-    return _getEnv('QWEN_API_KEY') ?? '';
-  }
+  static String get qwenApiKey => _getEnv('QWEN_API_KEY') ?? '';
 
   static String get qwenModel =>
       _getEnv('QWEN_MODEL') ?? 'qwen-2.5-32b-instruct';
@@ -123,12 +96,8 @@ class AppConstants {
     return '';
   }
 
-  static String get backendUrl => kaggleUrl.isNotEmpty ? kaggleUrl : bppBackendUrl;
-
   // Audio — Open-ended voice input (no strict time limit)
-  static const int maxRecordingSeconds = 3600; // 1 hour max safety buffer
   static const int audioSampleRate = 16000;
-  static const int ttsSampleRate = 22050;
   static const double silenceAmplitudeThreshold = -50.0; // dBFS
 
   // Image quality thresholds

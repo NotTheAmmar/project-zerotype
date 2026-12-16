@@ -13,8 +13,8 @@ class FakeImageService extends ImageService {
   }
 
   @override
-  Future<String?> pickFromGallery() async {
-    return '/tmp/gallery_photo.jpg';
+  Future<List<String>> pickMultipleFromGallery() async {
+    return ['/tmp/gallery_photo.jpg'];
   }
 
   @override
