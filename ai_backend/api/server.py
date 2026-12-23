@@ -13,6 +13,7 @@ import logging
 import os
 import shutil
 import threading
+import time
 import uuid
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -28,6 +29,7 @@ from api.schemas import (
     ArtisanListingPayload,
     BatchUploadResponse,
     BppUploadImageResponse,
+    CutoutRefineResponse,
     DuplicateCandidateInfo,
     FidelityInfo,
     HealthResponse,
@@ -55,8 +57,12 @@ from core.device import DEVICE_MGR
 from core.product_master import safe_path_segment
 from pipeline.orchestrator import PipelineExecutionResult, System1Pipeline
 from system2.engine import System2Engine
-from system2.question_generator import apply_mcq_answers, generate_product_mcqs
-from system2.schemas import ProductIntelligenceOutput
+from system2.question_generator import (
+    apply_mcq_answers,
+    generate_product_mcqs,
+    generate_voice_interview_steps,
+)
+from system2.schemas import ProductIntelligenceOutput, ProductMCQ, VoiceInterviewStep
 from system2.siglip_encoder import SigLIPEncoder
 from system2.taxonomy_grounder import TaxonomyGrounder
 from system2.visual_search import (
@@ -468,6 +474,138 @@ def get_job_status(job_id: str):
         seller_approval_status=data.get("seller_approval_status", "PENDING_SELLER_REVIEW")
     )
 
+def _resolve_asset_paths_for_refine(
+    engine: System1Pipeline,
+    product_id: str,
+    asset_id: Optional[str] = None,
+) -> Dict[str, object]:
+    """Locate or bootstrap mask, auto_mask, cutout, marketplace, and thumbnail paths for refinement."""
+    dirs = engine.master_manager.init_bundle(product_id)
+
+    orig_path: Optional[Path] = None
+    resolved_asset_id = asset_id
+    if resolved_asset_id:
+        candidates = sorted(dirs["original"].glob(f"{resolved_asset_id}_original*"))
+        if candidates:
+            orig_path = candidates[0]
+
+    if orig_path is None:
+        all_originals = sorted(
+            [p for p in dirs["original"].iterdir() if p.is_file()],
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        if not all_originals:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Original raw asset not found for product '{product_id}'.",
+            )
+        orig_path = all_originals[0]
+        stem = orig_path.stem
+        resolved_asset_id = stem.rsplit("_original", 1)[0]
+
+    mask_path = dirs["masks"] / f"{resolved_asset_id}_mask.png"
+    auto_mask_path = dirs["masks"] / f"{resolved_asset_id}_auto_mask.png"
+    cutout_path = dirs["cutouts"] / f"{resolved_asset_id}_cutout.png"
+    market_path = dirs["marketplace"] / f"{resolved_asset_id}_marketplace.webp"
+    thumb_path = dirs["thumbnails"] / f"{resolved_asset_id}_thumb.webp"
+
+    img_bgr = cv2.imread(str(orig_path))
+    if img_bgr is None:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Original raw asset could not be decoded.",
+        )
+
+    # Seed BiRefNet mask if product only had a raw original upload before refinement.
+    if not mask_path.exists():
+        seg_res = engine.segmenters[0].segment(img_bgr)
+        cv2.imwrite(str(mask_path), seg_res.mask)
+        if not auto_mask_path.exists():
+            cv2.imwrite(str(auto_mask_path), seg_res.mask)
+
+    return {
+        "asset_id": resolved_asset_id,
+        "img_bgr": img_bgr,
+        "orig_path": orig_path,
+        "mask_path": mask_path,
+        "auto_mask_path": auto_mask_path,
+        "cutout_path": cutout_path,
+        "market_path": market_path,
+        "thumb_path": thumb_path,
+    }
+
+
+def _apply_cutout_refinement(
+    engine: System1Pipeline,
+    product_id: str,
+    paths: Dict[str, object],
+    req: TapRefineRequest,
+) -> Dict[str, object]:
+    """Run SAM 2 / GrabCut tap refinement or reset-to-auto and re-render Stage F/G/H assets."""
+    asset_id = str(paths["asset_id"])
+    img_bgr: np.ndarray = paths["img_bgr"]  # type: ignore[assignment]
+    mask_path: Path = paths["mask_path"]  # type: ignore[assignment]
+    auto_mask_path: Path = paths["auto_mask_path"]  # type: ignore[assignment]
+    cutout_path: Path = paths["cutout_path"]  # type: ignore[assignment]
+    market_path: Path = paths["market_path"]  # type: ignore[assignment]
+    thumb_path: Path = paths["thumb_path"]  # type: ignore[assignment]
+
+    start_ts = time.perf_counter()
+    if req.reset_to_auto:
+        if auto_mask_path.exists():
+            refined_mask = cv2.imread(str(auto_mask_path), cv2.IMREAD_GRAYSCALE)
+        else:
+            seg_res = engine.segmenters[0].segment(img_bgr)
+            refined_mask = seg_res.mask
+            cv2.imwrite(str(auto_mask_path), refined_mask)
+        method_used = "RESET_TO_BIREFNET_AUTO"
+    else:
+        # Cumulative pin lists evaluate against the original automatic mask so Undo is exact.
+        base_mask_path = auto_mask_path if (req.points and auto_mask_path.exists()) else mask_path
+        base_mask = cv2.imread(str(base_mask_path), cv2.IMREAD_GRAYSCALE)
+        if base_mask is None:
+            base_mask = np.zeros(img_bgr.shape[:2], dtype=np.uint8)
+
+        tap_points = (
+            [(p.norm_x, p.norm_y, p.is_foreground) for p in req.points]
+            if req.points
+            else [(float(req.norm_x or 0.5), float(req.norm_y or 0.5), req.is_foreground)]
+        )
+        refiner = engine.sam2_refiners[0]
+        refine_res = refiner.refine_points(
+            image_bgr=img_bgr,
+            current_mask=base_mask,
+            points=tap_points,
+            cache_key=f"{product_id}:{asset_id}",
+        )
+        refined_mask = refine_res.refined_mask
+        method_used = refine_res.method_used
+
+    polish_res = engine.stage_f.process(img_bgr, refined_mask)
+    render_res = engine.stage_g.render(polish_res.polished_cutout)
+    fid_res = engine.stage_h.verify(img_bgr, polish_res.polished_bgr, refined_mask)
+
+    cv2.imwrite(str(mask_path), refined_mask)
+    cv2.imwrite(str(cutout_path), polish_res.polished_cutout)
+    cv2.imwrite(str(market_path), render_res.marketplace_image, [cv2.IMWRITE_WEBP_QUALITY, 92])
+    cv2.imwrite(str(thumb_path), render_res.thumbnail_image, [cv2.IMWRITE_WEBP_QUALITY, 85])
+
+    total_latency_ms = (time.perf_counter() - start_ts) * 1000.0
+    fidelity = FidelityInfo(
+        delta_e00=fid_res.delta_e00,
+        boundary_f1=fid_res.boundary_f1,
+        mask_iou=fid_res.mask_iou if hasattr(fid_res, "mask_iou") else 0.98,
+        verified=fid_res.verified,
+    )
+    return {
+        "asset_id": asset_id,
+        "fidelity": fidelity,
+        "latency_ms": round(total_latency_ms, 2),
+        "method_used": method_used,
+    }
+
+
 @app.post(
     "/v1/jobs/{job_id}/refine",
     response_model=JobStatusResponse,
@@ -476,63 +614,74 @@ def get_job_status(job_id: str):
 def refine_segmentation(job_id: str, req: TapRefineRequest):
     """
     Interactive SAM 2 Tap Refinement:
-    Accepts normalized (x, y) coordinate tap from seller to refine intricate edges.
+    Accepts normalized keep/remove pins or reset_to_auto to refine intricate edges.
     """
     if job_id not in JOBS_DB:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
-    
+
     job_data = JOBS_DB[job_id]
     res: PipelineExecutionResult = job_data.get("raw_result")
     if not res or not res.mask_path:
         raise HTTPException(status_code=400, detail="Cannot refine before initial segmentation completes.")
 
-    # Load current mask and stored original
     engine = get_pipeline_engine()
-    dirs = engine.master_manager.init_bundle(res.product_id)
-    orig_path = dirs["original"] / f"{res.asset_id}_original{Path(res.marketplace_image_path).suffix}"
-    
-    # Fallback to any file in original if suffix differs
-    if not orig_path.exists():
-        candidates = list(dirs["original"].glob(f"{res.asset_id}_original*"))
-        if candidates:
-            orig_path = candidates[0]
-        else:
-            raise HTTPException(status_code=500, detail="Original raw asset could not be located.")
+    paths = _resolve_asset_paths_for_refine(engine, res.product_id, asset_id=res.asset_id)
+    outcome = _apply_cutout_refinement(engine, res.product_id, paths, req)
 
-    img_bgr = cv2.imread(str(orig_path))
-    current_mask = cv2.imread(res.mask_path, cv2.IMREAD_GRAYSCALE)
-
-    # Execute SAM 2 Tap Refinement
-    refiner = engine.sam2_refiners[0]
-    refine_res = refiner.refine_tap(
-        image_bgr=img_bgr,
-        current_mask=current_mask,
-        norm_x=req.norm_x,
-        norm_y=req.norm_y,
-        is_foreground=req.is_foreground
+    job_data["fidelity"] = outcome["fidelity"]
+    job_data["seller_message"] = (
+        "Cutout reset to automatic segmentation."
+        if req.reset_to_auto
+        else "Edge refined successfully. Ready for seller review."
     )
-
-    # Re-apply Stage F Polish and Stage G Grounded Rendering
-    polish_res = engine.stage_f.process(img_bgr, refine_res.refined_mask)
-    render_res = engine.stage_g.render(polish_res.polished_cutout)
-    fid_res = engine.stage_h.verify(img_bgr, polish_res.polished_bgr, refine_res.refined_mask)
-
-    # Overwrite derived assets in write-protected structure
-    cv2.imwrite(res.mask_path, refine_res.refined_mask)
-    cv2.imwrite(res.cutout_path, polish_res.polished_cutout)
-    cv2.imwrite(res.marketplace_image_path, render_res.marketplace_image, [cv2.IMWRITE_WEBP_QUALITY, 92])
-    cv2.imwrite(res.thumbnail_path, render_res.thumbnail_image, [cv2.IMWRITE_WEBP_QUALITY, 85])
-
-    # Update state
-    job_data["fidelity"] = FidelityInfo(
-        delta_e00=fid_res.delta_e00,
-        boundary_f1=fid_res.boundary_f1,
-        mask_iou=0.98,
-        verified=fid_res.verified
-    )
-    job_data["seller_message"] = "Edge refined successfully. Ready for seller review."
-    
     return get_job_status(job_id)
+
+
+@app.post(
+    "/api/v1/bpp/products/{product_id}/refine",
+    response_model=CutoutRefineResponse,
+    status_code=status.HTTP_200_OK,
+    tags=["Artisan App", "Product Image Intelligence"],
+)
+@app.post(
+    "/v1/products/{product_id}/refine",
+    response_model=CutoutRefineResponse,
+    status_code=status.HTTP_200_OK,
+    tags=["Product Image Intelligence"],
+)
+def refine_product_cutout(product_id: str, req: TapRefineRequest, request: Request):
+    """
+    Interactive SAM 2 / GrabCut Cutout Refinement by catalog/product_id.
+    Supports single tap, full multi-point pin list (with exact Undo), and reset_to_auto.
+    """
+    product_id = _validate_id(product_id, "product_id")
+    engine = get_pipeline_engine()
+    paths = _resolve_asset_paths_for_refine(engine, product_id, asset_id=req.asset_id)
+    outcome = _apply_cutout_refinement(engine, product_id, paths, req)
+
+    base_url = str(request.base_url).rstrip("/")
+    cache_bust = int(time.time() * 1000)
+
+    def _storage_url(p: Path) -> str:
+        rel = p.relative_to(CONFIG.storage_root).as_posix()
+        return f"{base_url}/storage/{rel}?v={cache_bust}"
+
+    return CutoutRefineResponse(
+        status="RESET" if req.reset_to_auto else "REFINED",
+        catalog_id=product_id,
+        asset_id=str(outcome["asset_id"]),
+        raw_image_url=_storage_url(paths["orig_path"]),  # type: ignore[arg-type]
+        studio_image_url=_storage_url(paths["market_path"]),  # type: ignore[arg-type]
+        thumbnail_url=_storage_url(paths["thumb_path"]),  # type: ignore[arg-type]
+        fidelity=outcome["fidelity"],  # type: ignore[arg-type]
+        latency_ms=float(outcome["latency_ms"]),
+        method_used=str(outcome["method_used"]),
+        seller_message=(
+            "Restored automatic BiRefNet studio cutout."
+            if req.reset_to_auto
+            else "Updated studio cutout from your keep/remove pins."
+        ),
+    )
 
 @app.post(
     "/v1/products/{product_id}/approve",
@@ -1002,9 +1151,10 @@ async def _execute_system2_pipeline(product_id: str, req: System2AnalyzeRequest)
                 except Exception as exc:
                     logger.warning("Duplicate visual search skipped for %s: %s", product_id, exc)
             mcqs = generate_product_mcqs(grounded_pred, grounding=ground_res)
-            return grounded_pred, export_domain, dup_matches, mcqs
+            voice_prompts = generate_voice_interview_steps(grounded_pred, grounding=ground_res)
+            return grounded_pred, export_domain, dup_matches, mcqs, voice_prompts
 
-        grounded_pred, export_domain, dup_matches, mcqs = await loop.run_in_executor(
+        grounded_pred, export_domain, dup_matches, mcqs, voice_prompts = await loop.run_in_executor(
             executor, _gpu0_ground_and_index
         )
 
@@ -1020,6 +1170,7 @@ async def _execute_system2_pipeline(product_id: str, req: System2AnalyzeRequest)
                     "escalated": did_escalate,
                     "duplicate_matches": [m.model_dump() for m in dup_matches],
                     "verification_questions": [q.model_dump(mode="json") for q in mcqs],
+                    "voice_prompts": [v.model_dump(mode="json") for v in voice_prompts],
                     "catalog_specs": {},
                     "result": grounded_pred.model_dump(mode="json"),
                 },
@@ -1038,6 +1189,7 @@ async def _execute_system2_pipeline(product_id: str, req: System2AnalyzeRequest)
                 "needs_seller_review": list(grounded_pred.audit_telemetry.needs_seller_review),
                 "duplicate_matches": dup_matches,
                 "verification_questions": mcqs,
+                "voice_prompts": voice_prompts,
                 "catalog_specs": {},
                 "result": grounded_pred,
             }
@@ -1080,6 +1232,8 @@ def _schedule_system2_background(product_id: str, req: System2AnalyzeRequest, fr
         "export_domain_code": None,
         "needs_seller_review": [],
         "duplicate_matches": [],
+        "verification_questions": [],
+        "voice_prompts": [],
         "result": None,
     }
     SYSTEM2_JOBS_DB[product_id] = entry
@@ -1147,6 +1301,49 @@ async def analyze_product_system2(req: System2AnalyzeRequest):
     )
 
 
+def _load_system2_entry_from_disk(product_id: str) -> Optional[Dict]:
+    """Hydrate SYSTEM2_JOBS_DB entry from saved Product Master JSON after a backend restart."""
+    try:
+        s2_meta_path = _safe_product_subpath(product_id, "metadata", "system2_intelligence.json")
+    except HTTPException:
+        return None
+    if not s2_meta_path.exists():
+        return None
+    try:
+        saved = json.loads(s2_meta_path.read_text(encoding="utf-8"))
+        result_raw = saved.get("result")
+        if not result_raw:
+            return None
+        result_obj = ProductIntelligenceOutput.model_validate(result_raw)
+        mcqs = [ProductMCQ.model_validate(q) for q in (saved.get("verification_questions") or [])]
+        if not mcqs:
+            mcqs = generate_product_mcqs(result_obj)
+        voice_prompts = [VoiceInterviewStep.model_validate(v) for v in (saved.get("voice_prompts") or [])]
+        if not voice_prompts:
+            voice_prompts = generate_voice_interview_steps(result_obj)
+        dups = [DuplicateCandidateInfo.model_validate(m) for m in (saved.get("duplicate_matches") or [])]
+        entry = {
+            "product_id": product_id,
+            "status": System2JobState.COMPLETED,
+            "created_at_iso": datetime.fromtimestamp(s2_meta_path.stat().st_mtime, tz=timezone.utc).isoformat(),
+            "completed_at_iso": datetime.fromtimestamp(s2_meta_path.stat().st_mtime, tz=timezone.utc).isoformat(),
+            "error": None,
+            "escalated": bool(saved.get("escalated", False)),
+            "export_domain_code": saved.get("export_domain_code"),
+            "needs_seller_review": list(result_obj.audit_telemetry.needs_seller_review),
+            "duplicate_matches": dups,
+            "verification_questions": mcqs,
+            "voice_prompts": voice_prompts,
+            "catalog_specs": dict(saved.get("catalog_specs") or {}),
+            "result": result_obj,
+        }
+        SYSTEM2_JOBS_DB[product_id] = entry
+        return entry
+    except Exception as exc:
+        logger.warning("Could not hydrate System 2 JSON for %s: %s", product_id, exc)
+        return None
+
+
 @app.get(
     "/api/v1/system2/status/{product_id}",
     response_model=System2StatusResponse,
@@ -1156,9 +1353,9 @@ async def analyze_product_system2(req: System2AnalyzeRequest):
 async def get_system2_status(product_id: str):
     """Poll System 2 enrichment status, ONDC taxonomy, certification seals, and seller review flags."""
     product_id = _validate_id(product_id, "product_id")
-    if product_id not in SYSTEM2_JOBS_DB:
+    entry = SYSTEM2_JOBS_DB.get(product_id) or _load_system2_entry_from_disk(product_id)
+    if entry is None:
         raise HTTPException(status_code=404, detail=f"No System 2 job found for product '{product_id}'.")
-    entry = SYSTEM2_JOBS_DB[product_id]
     return System2StatusResponse(
         product_id=entry["product_id"],
         status=entry["status"],
@@ -1170,6 +1367,7 @@ async def get_system2_status(product_id: str):
         needs_seller_review=list(entry.get("needs_seller_review") or []),
         duplicate_matches=list(entry.get("duplicate_matches") or []),
         verification_questions=list(entry.get("verification_questions") or []),
+        voice_prompts=list(entry.get("voice_prompts") or []),
         catalog_specs=dict(entry.get("catalog_specs") or {}),
         result=entry.get("result"),
     )
@@ -1184,7 +1382,7 @@ async def get_system2_status(product_id: str):
 async def verify_system2_mcqs(product_id: str, req: System2VerifyQuestionsRequest):
     """Apply seller MCQ confirmations & catalog answers onto System 2 intelligence."""
     product_id = _validate_id(product_id, "product_id")
-    entry = SYSTEM2_JOBS_DB.get(product_id)
+    entry = SYSTEM2_JOBS_DB.get(product_id) or _load_system2_entry_from_disk(product_id)
     if not entry or entry.get("result") is None:
         raise HTTPException(
             status_code=404,

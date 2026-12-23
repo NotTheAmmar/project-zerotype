@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import '../config/constants.dart';
+import '../models/system2_models.dart';
+import '../services/api_service.dart';
 import '../services/image_service.dart';
 
 enum CaptureState { idle, previewing, confirmed }
@@ -28,6 +33,14 @@ class CaptureController extends ChangeNotifier {
       'fallback'; // 'pottery' | 'apparel' | 'wood_metal' | 'food' | 'fallback'
   String _detectedStatusLabel = 'अच्छी रोशनी में फोटो लें';
   String? _pendingCatalogId;
+
+  // Early System 1 + System 2 analysis state started right after CaptureScreen -> VoiceScreen
+  String? _earlyCatalogId;
+  String? _earlyRawImageUrl;
+  String? _earlyStudioImageUrl;
+  System2StatusResult? _earlySystem2Result;
+  bool _isEarlyAnalyzing = false;
+  int _earlyAnalysisToken = 0;
 
   CaptureState get state => _state;
   List<String> get capturedPhotos => List.unmodifiable(_capturedPhotos);
@@ -59,12 +72,134 @@ class CaptureController extends ChangeNotifier {
   bool get hasDetectedObject =>
       _detectedObject.isNotEmpty && _detectedCategory != 'fallback';
 
-  /// Returns a stable catalog/product ID for the current capture session so
-  /// early System 2 triggers in `VoiceScreen` and final processing in
-  /// `ProcessingScreen` share the same backend identifier.
-  String ensurePendingCatalogId() {
-    _pendingCatalogId ??= 'craft_${const Uuid().v4().substring(0, 12)}';
-    return _pendingCatalogId!;
+  String? get earlyCatalogId => _earlyCatalogId;
+  String? get earlyRawImageUrl => _earlyRawImageUrl;
+  String? get earlyStudioImageUrl => _earlyStudioImageUrl;
+  System2StatusResult? get earlySystem2Result => _earlySystem2Result;
+  bool get isEarlyAnalyzing => _isEarlyAnalyzing;
+
+  /// Kicks off raw upload, Kaggle BiRefNet cutout, and System 2 analysis in the background
+  /// right as the artisan proceeds to VoiceScreen so voice questions can adapt mid-flow.
+  Future<System2StatusResult?> startEarlyAnalysis(
+    ApiService apiService, {
+    Duration pollInterval = const Duration(milliseconds: 1500),
+    int maxPolls = 20,
+  }) async {
+    final photoPath = primaryPhoto;
+    if (photoPath == null || photoPath.isEmpty) return null;
+    if (_earlySystem2Result != null && _earlySystem2Result!.isCompleted) {
+      return _earlySystem2Result;
+    }
+    if (_isEarlyAnalyzing) return _earlySystem2Result;
+
+    final token = _earlyAnalysisToken;
+    final catalogId = _earlyCatalogId ?? const Uuid().v4();
+    _earlyCatalogId = catalogId;
+    _isEarlyAnalyzing = true;
+    notifyListeners();
+
+    try {
+      // Run persistent raw upload & Kaggle GPU health check in parallel.
+      final rawFuture = apiService
+          .uploadImageWithDetails(
+            photoPath,
+            imageType: 'raw',
+            catalogId: catalogId,
+            baseUrl: AppConstants.bppBackendUrl,
+          )
+          .catchError((_) => null);
+      final kaggleHealthyFuture = apiService
+          .isKaggleHealthy()
+          .catchError((_) => false);
+
+      final rawRes = await rawFuture;
+      final kaggleHealthy = await kaggleHealthyFuture;
+      if (token != _earlyAnalysisToken) return null;
+
+      final rawUrl = rawRes?.rawImageUrl ?? rawRes?.url;
+      if (rawUrl != null && rawUrl.isNotEmpty) {
+        _earlyRawImageUrl = rawUrl;
+        notifyListeners();
+      }
+
+      if (!kaggleHealthy) {
+        return null;
+      }
+
+      final studioUrl = await apiService
+          .processImageWithKaggle(
+            photoPath,
+            catalogId: catalogId,
+            imageType: 'studio',
+          )
+          .catchError((_) => null);
+      if (token != _earlyAnalysisToken) return null;
+
+      if (studioUrl != null &&
+          studioUrl.isNotEmpty &&
+          !studioUrl.contains('/raw-craft-images/')) {
+        _earlyStudioImageUrl = studioUrl;
+        notifyListeners();
+      }
+
+      bool explicitlyTriggered = false;
+      for (int i = 0; i < maxPolls; i++) {
+        if (token != _earlyAnalysisToken) return null;
+        final status = await apiService
+            .getSystem2Status(catalogId)
+            .catchError((_) => null);
+        if (token != _earlyAnalysisToken) return null;
+
+        if (status != null) {
+          _earlySystem2Result = status;
+          if (status.isCompleted) {
+            final productName = status.apparentProduct?.trim();
+            if (productName != null && productName.isNotEmpty) {
+              setDetectedCategory(
+                status.ondcCategory ?? 'craft',
+                objectName: productName,
+                statusLabel: productName,
+              );
+            }
+            return status;
+          }
+          if (status.isTerminal) {
+            return status;
+          }
+        } else if (!explicitlyTriggered) {
+          explicitlyTriggered = true;
+          await apiService
+              .triggerSystem2Analysis(productId: catalogId)
+              .catchError((_) => false);
+        }
+
+        if (i < maxPolls - 1) {
+          await Future.delayed(pollInterval);
+        }
+      }
+      return _earlySystem2Result;
+    } catch (e) {
+      debugPrint('[CaptureController] startEarlyAnalysis error: $e');
+      return null;
+    } finally {
+      if (token == _earlyAnalysisToken) {
+        _isEarlyAnalyzing = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  /// Invalidates any in-flight early analysis (e.g. when retaking the primary photo).
+  void resetEarlyAnalysis() {
+    _earlyAnalysisToken++;
+    _earlyCatalogId = null;
+    _earlyRawImageUrl = null;
+    _earlyStudioImageUrl = null;
+    _earlySystem2Result = null;
+    _isEarlyAnalyzing = false;
+    _detectedCategory = 'fallback';
+    _detectedObject = '';
+    _detectedStatusLabel = 'अच्छी रोशनी में फोटो लें';
   }
 
   Future<void> initCamera() async {
@@ -107,14 +242,22 @@ class CaptureController extends ChangeNotifier {
     if (index >= 0 && index < _capturedPhotos.length) {
       _capturedPhotos.removeAt(index);
       _clearWarnings();
+      if (index == 0 || _capturedPhotos.isEmpty) {
+        resetEarlyAnalysis();
+      }
       HapticFeedback.selectionClick();
       notifyListeners();
     }
   }
 
   void removePhoto(String path) {
+    final removedPrimary =
+        _capturedPhotos.isNotEmpty && _capturedPhotos.first == path;
     if (_capturedPhotos.remove(path)) {
       _clearWarnings();
+      if (removedPrimary || _capturedPhotos.isEmpty) {
+        resetEarlyAnalysis();
+      }
       HapticFeedback.selectionClick();
       notifyListeners();
     }
@@ -124,6 +267,7 @@ class CaptureController extends ChangeNotifier {
     _capturedPhotos.clear();
     _pendingCatalogId = null;
     _clearWarnings();
+    resetEarlyAnalysis();
     HapticFeedback.selectionClick();
     notifyListeners();
   }
@@ -199,6 +343,7 @@ class CaptureController extends ChangeNotifier {
     _state = CaptureState.idle;
     _capturedPhotos.clear();
     _clearWarnings();
+    resetEarlyAnalysis();
     _flashOn = false;
     _imageService.setFlashMode(false);
     notifyListeners();

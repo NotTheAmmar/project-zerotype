@@ -19,9 +19,14 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from api.schemas import System2JobState, System2StatusResponse, TapPoint, TapRefineRequest
 from eval.test_system2_engine import _sample_valid_payload
 from system2.engine import PATCH_SIZE, System2Config, System2Engine
-from system2.question_generator import apply_mcq_answers, generate_product_mcqs
+from system2.question_generator import (
+    apply_mcq_answers,
+    generate_product_mcqs,
+    generate_voice_interview_steps,
+)
 from system2.schemas import ProductIntelligenceOutput
 from system2.siglip_encoder import SigLIPEncoder, extract_feature_tensor
 from system2.taxonomy_grounder import CURATED_ONDC_LEAVES, TaxonomyGrounder
@@ -284,6 +289,72 @@ class Step5AndStep6Tests(unittest.TestCase):
         self.assertIs(extract_feature_tensor(t), t)
         pooled = SimpleNamespace(pooler_output=t, last_hidden_state=None)
         self.assertIs(extract_feature_tensor(pooled), t)
+
+    def test_generate_voice_interview_steps_tailored_per_archetype(self) -> None:
+        saree_dict = _sample_valid_payload("saree_voice")
+        saree_dict["product_identity"]["apparent_product"] = "Banarasi Silk Saree"
+        saree_dict["ondc_taxonomy"] = {
+            "domain_code": "ONDC:RET12",
+            "category": "Sarees",
+            "subcategory": "Banarasi Silk Saree",
+            "generic_name": "Handloom Silk Saree",
+            "confidence": 0.92,
+        }
+        saree_dict["materials"] = [
+            {"material_name": "Pure Mulberry Silk", "material_family": "Textile", "location": "body", "confidence": 0.9}
+        ]
+        saree_steps = generate_voice_interview_steps(ProductIntelligenceOutput.model_validate(saree_dict))
+        self.assertEqual([s.step_key for s in saree_steps], ["story", "craft", "price_stock", "specs"])
+        self.assertEqual(saree_steps[3].input_mode, "saree_length")
+        self.assertIn("Banarasi Silk Saree", saree_steps[0].question_en)
+
+        pickle_dict = _sample_valid_payload("pickle_voice")
+        pickle_dict["product_identity"]["apparent_product"] = "Homemade Mango Achar"
+        pickle_dict["ondc_taxonomy"] = {
+            "domain_code": "ONDC:RET10",
+            "category": "Gourmet & Specialty Foods",
+            "subcategory": "Mango Pickle",
+            "generic_name": "Mango Pickle",
+            "confidence": 0.9,
+        }
+        pickle_steps = generate_voice_interview_steps(ProductIntelligenceOutput.model_validate(pickle_dict))
+        self.assertEqual(pickle_steps[3].input_mode, "food_pack")
+        self.assertIn("net jar weight", pickle_steps[3].question_en.lower())
+
+        bowl_dict = _sample_valid_payload("bowl_voice")
+        bowl_dict["product_identity"]["apparent_product"] = "Handcrafted Brass Bowl"
+        bowl_dict["product_identity"]["composition_type"] = "matched_set"
+        bowl_dict["product_identity"]["set_contents"] = ["Bowl 1", "Bowl 2"]
+        bowl_dict["ondc_taxonomy"]["subcategory"] = "Brass Bowl"
+        bowl_steps = generate_voice_interview_steps(ProductIntelligenceOutput.model_validate(bowl_dict))
+        self.assertEqual(bowl_steps[3].input_mode, "vessel_capacity")
+        self.assertIn("2 pieces", bowl_steps[2].question_en)
+
+    def test_tap_refine_request_and_status_voice_prompts_schema(self) -> None:
+        single = TapRefineRequest(norm_x=0.25, norm_y=0.75, is_foreground=True)
+        self.assertEqual(single.norm_x, 0.25)
+
+        multi = TapRefineRequest(
+            points=[TapPoint(norm_x=0.4, norm_y=0.5, is_foreground=True)],
+            asset_id="asset_abc",
+        )
+        self.assertEqual(len(multi.points), 1)
+
+        reset_req = TapRefineRequest(reset_to_auto=True)
+        self.assertTrue(reset_req.reset_to_auto)
+
+        with self.assertRaises(ValueError):
+            TapRefineRequest()
+
+        status_resp = System2StatusResponse(
+            product_id="p1",
+            status=System2JobState.COMPLETED,
+            created_at_iso="2026-12-16T00:00:00Z",
+            voice_prompts=generate_voice_interview_steps(
+                ProductIntelligenceOutput.model_validate(_sample_valid_payload("p1"))
+            ),
+        )
+        self.assertEqual(len(status_resp.voice_prompts), 4)
 
 
 def l2_normalize_vec(v: np.ndarray) -> np.ndarray:

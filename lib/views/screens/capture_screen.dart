@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:camera/camera.dart';
@@ -10,6 +11,7 @@ import '../../config/app_strings.dart';
 import '../../config/routes.dart';
 import '../../config/theme.dart';
 import '../../controllers/capture_controller.dart';
+import '../../controllers/catalog_controller.dart';
 
 class CaptureScreen extends StatefulWidget {
   const CaptureScreen({super.key});
@@ -689,6 +691,10 @@ class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserv
                         ctrl.ensurePendingCatalogId();
                         await ctrl.turnOffFlash();
                         if (context.mounted) {
+                          final api = context.read<CatalogController?>()?.apiService;
+                          if (api != null) {
+                            unawaited(ctrl.startEarlyAnalysis(api));
+                          }
                           Navigator.of(context).pushNamed(AppRoutes.voice);
                         }
                       },

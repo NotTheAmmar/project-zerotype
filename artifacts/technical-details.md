@@ -68,13 +68,15 @@ Project ZeroType removes typing and literacy barriers for rural Indian artisans 
 3. **`CaptureScreen` (`/capture`)**:
    - Open-ended multi-photo tray (`Main #1`, `#2`, ...) at `ResolutionPreset.medium` with downscaled (200px width) isolate quality checks.
    - Strict shutter/quality timeouts and `try/finally` state cleanup so shutter never hangs; hardware flash automatically turns off on Next, Back, Pop, Retake, Dispose, or App background.
+   - Moving to `VoiceScreen` triggers `CaptureController.startEarlyAnalysis()` to upload the primary raw photo, run Kaggle BiRefNet cutout generation, and poll System 2 asynchronously.
 4. **`VoiceScreen` (`/voice`)**:
-   - 4-step guided voice interview + Step 4 optional manual dimensions/weight form.
-   - Spoken questions in the user's selected language via Bhashini NMT + Device Neural TTS (`FlutterTts`), transcribed via Groq `whisper-large-v3-turbo`.
+   - Product-adaptive 4-step guided voice interview + Step 4 manual input / category spec chips (`food_pack`, `saree_length`, `footwear_sizes`, `apparel_sizes`, `vessel_capacity`), adapting dynamically when System 2 `voice_prompts` finish without interrupting recorded clips.
+   - Spoken questions in the user's selected language via Bhashini NMT + Device Neural TTS (`FlutterTts`), transcribed via Groq `whisper-large-v3-turbo` in sorted step order (`orderedStepAudioPaths`).
 5. **`ProcessingScreen` (`/processing`)**:
-   - Fully localized progress headlines, rotating tips, and draft fallback controls; generates deterministic `catalogId` before Stage 0 upload.
+   - Fully localized progress headlines, rotating tips, and draft fallback controls; reuses precomputed capture-time raw/studio/System 2 results to avoid duplicate GPU calls and synthesizes a unified voice+visual description.
 6. **`CatalogScreen` (`/catalog`)**:
    - Localized UI respecting `AppStrings` & `BilingualText` in Single/Bilingual mode.
-   - **System 2 Intelligence Card**: Displays detected craft techniques, certification seals, duplicate warnings, and seller MCQ confirmation chips.
+   - **Interactive SAM 2 Refinement (`Sam2RefinementSheet`)**: Accessible from `Refine Cutout` on draft hero/gallery images; supports Keep (`+`) / Remove (`-`) pins, Undo, Reset to Automatic Cutout, and persistent Render/Supabase saving.
+   - **System 2 Intelligence Card**: Displays detected craft techniques, certification seals, duplicate warnings, and seller MCQ confirmation chips (re-synthesizing descriptions and syncing seal changes back to Supabase).
    - **3 Fair-Price Corridor Cards** (Floor, Recommended Fair, Premium) + Custom Price dialog + Tactile Stock chips + Custom Stock dialog.
    - Manual Edit form, AI Voice Edit sheet (synchronizing `localizedTitles` & `localizedDescriptions` across edited fields and active languages), Unlist/Delete dialogs, Network Info modal, and 1-tap `Publish to ONDC` with immediate confirmation dialog.

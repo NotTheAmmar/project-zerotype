@@ -21,6 +21,7 @@ from system2.schemas import (
     ProductIntelligenceOutput,
     ProductMCQ,
     QuestionOption,
+    VoiceInterviewStep,
 )
 from system2.taxonomy_grounder import TaxonomyGroundingResult
 
@@ -242,18 +243,38 @@ def _build_verify_seals_mcq(output: ProductIntelligenceOutput) -> Optional[Produ
     )
 
 
-def _build_product_specific_catalog_mcqs(output: ProductIntelligenceOutput) -> List[ProductMCQ]:
-    """Build non-visual, zero-fluff catalog completion MCQs strictly for this craft type."""
+def _classify_product_archetype(output: ProductIntelligenceOutput) -> str:
+    """Classify System 2 output into a canonical archetype for MCQs and voice prompts."""
     domain = output.ondc_taxonomy.domain_code
     cat = output.ondc_taxonomy.category.lower()
     sub = output.ondc_taxonomy.subcategory.lower()
     prod = output.product_identity.apparent_product.lower()
     blob = f"{cat} {sub} {prod}"
+
+    if domain == ONDCDomainCode.GROCERY or any(k in blob for k in ("pickle", "achar", "honey", "food", "spice")):
+        return "food"
+    if "saree" in blob or "sari" in blob or cat == "sarees":
+        return "saree"
+    if "footwear" in blob or "chappal" in blob or "sandal" in blob:
+        return "footwear"
+    if any(k in blob for k in ("kurta", "dupatta", "kaftan", "dhoti", "veshti")):
+        return "dhoti" if any(k in blob for k in ("dhoti", "veshti")) else "apparel"
+    if domain == ONDCDomainCode.FASHION or "fabric" in blob:
+        return "fabric"
+    if "diya" in blob:
+        return "diya"
+    if any(k in blob for k in ("kalash", "urli", "handi", "tumbler", "mug", "flask", "teapot", "bowl", "cup")):
+        return "vessel"
+    return "decor"
+
+
+def _build_product_specific_catalog_mcqs(output: ProductIntelligenceOutput) -> List[ProductMCQ]:
+    """Build non-visual, zero-fluff catalog completion MCQs strictly for this craft type."""
+    archetype = _classify_product_archetype(output)
     scale = output.product_identity.physical_scale
     questions: List[ProductMCQ] = []
 
-    # 1. Packaged Food / Pickles (ONDC:RET10)
-    if domain == ONDCDomainCode.GROCERY or any(k in blob for k in ("pickle", "achar", "honey", "food", "spice")):
+    if archetype == "food":
         opts_wt, _ = _build_options_with_default(["250g", "500g", "1 kg"])
         questions.append(
             ProductMCQ(
@@ -280,8 +301,7 @@ def _build_product_specific_catalog_mcqs(output: ProductIntelligenceOutput) -> L
         )
         return questions
 
-    # 2. Sarees (ONDC:RET12)
-    if "saree" in blob or "sari" in blob or cat == "sarees":
+    if archetype == "saree":
         opts_len, _ = _build_options_with_default(
             ["5.5m (Saree Only)", "6.2m (With Unstitched Blouse Piece)", "9 Yard Nauvari (8.2m)"]
         )
@@ -310,8 +330,7 @@ def _build_product_specific_catalog_mcqs(output: ProductIntelligenceOutput) -> L
         )
         return questions
 
-    # 3. Footwear / Chappals
-    if "footwear" in blob or "chappal" in blob or "sandal" in blob:
+    if archetype == "footwear":
         opts_sz, _ = _build_options_with_default(["IND/UK 6", "IND/UK 7", "IND/UK 8", "IND/UK 9", "IND/UK 10"])
         questions.append(
             ProductMCQ(
@@ -326,9 +345,8 @@ def _build_product_specific_catalog_mcqs(output: ProductIntelligenceOutput) -> L
         )
         return questions
 
-    # 4. Ethnic Wear (Kurta, Dhoti, Veshti, Kaftan)
-    if any(k in blob for k in ("kurta", "dupatta", "kaftan", "dhoti", "veshti")):
-        if any(k in blob for k in ("dhoti", "veshti")):
+    if archetype in ("dhoti", "apparel"):
+        if archetype == "dhoti":
             opts_dhoti, _ = _build_options_with_default(["2.0 Meters (Single)", "4.0 Meters (Double)"])
             questions.append(
                 ProductMCQ(
@@ -356,8 +374,7 @@ def _build_product_specific_catalog_mcqs(output: ProductIntelligenceOutput) -> L
             )
         return questions
 
-    # 5. Unstitched Fabrics
-    if domain == ONDCDomainCode.FASHION or "fabric" in blob:
+    if archetype == "fabric":
         opts_cut, _ = _build_options_with_default(["1 Meter", "2.5 Meters (Standard Cut)", "3 Meters", "5 Meters"])
         questions.append(
             ProductMCQ(
@@ -372,8 +389,7 @@ def _build_product_specific_catalog_mcqs(output: ProductIntelligenceOutput) -> L
         )
         return questions
 
-    # 6. Diyas / Small Clay Lamps
-    if "diya" in blob:
+    if archetype == "diya":
         opts_pack, _ = _build_options_with_default(["Set of 4", "Set of 6", "Set of 12", "Single Large Diya"])
         questions.append(
             ProductMCQ(
@@ -388,8 +404,7 @@ def _build_product_specific_catalog_mcqs(output: ProductIntelligenceOutput) -> L
         )
         return questions
 
-    # 7. Vessels (Kalash, Urli, Handi, Tumbler, Mug, Flask, Teapot, Bowl)
-    if any(k in blob for k in ("kalash", "urli", "handi", "tumbler", "mug", "flask", "teapot", "bowl", "cup")):
+    if archetype == "vessel":
         opts_cap, _ = _build_options_with_default(
             ["Small (< 350 ml / 4-5 in)", "Medium (500 ml - 1.2 L / 6-8 in)", "Large (> 1.5 L / 9+ in)"]
         )
@@ -529,4 +544,136 @@ def apply_mcq_answers(
     data["audit_telemetry"]["needs_seller_review"] = review_paths
     confirmed = ProductIntelligenceOutput.model_validate(data)
     return confirmed, catalog_specs
+
+
+_SPECS_STEP_CONFIG: Dict[str, Tuple[str, str, str, str]] = {
+    "food": (
+        "Weight & Shelf Life",
+        "What is the net jar weight, ingredients, and shelf life for {product}?",
+        "e.g. 500g glass jar, cold-pressed mustard oil, best before 6 months",
+        "food_pack",
+    ),
+    "saree": (
+        "Length, Blouse & Care",
+        "Confirm saree length, blouse piece inclusion, and wash care for {product}.",
+        "e.g. 6.2m with unstitched blouse piece, dry clean only",
+        "saree_length",
+    ),
+    "footwear": (
+        "Sizes & Sole Details",
+        "Which IND/UK sizes do you have ready for {product}?",
+        "e.g. Sizes 7, 8, 9 ready, cushioned leather sole",
+        "footwear_sizes",
+    ),
+    "apparel": (
+        "Sizes & Fit Details",
+        "Which sizes are available for {product}, and what are the garment care notes?",
+        "e.g. M, L, XL in stock, gentle hand wash",
+        "apparel_sizes",
+    ),
+    "dhoti": (
+        "Fabric Length & Border",
+        "Confirm exact length, zari border, and wash care for {product}.",
+        "e.g. 4.0m double dhoti, 100% handloom cotton",
+        "saree_length",
+    ),
+    "fabric": (
+        "Cut Length & Width",
+        "How many meters come in one unit of {product}, and what is its width?",
+        "e.g. 2.5m cut, 44-inch loom width",
+        "saree_length",
+    ),
+    "vessel": (
+        "Capacity, Size & Care",
+        "What is the capacity/size of {product}, and is it food-safe or decorative?",
+        "e.g. 750ml, 6 inch tall, food-safe tin-lined inside",
+        "vessel_capacity",
+    ),
+    "diya": (
+        "Pack Count & Dimensions",
+        "How many pieces are in one pack of {product}, and what is their size?",
+        "e.g. Set of 6 painted diyas, 3 inch each",
+        "dimensions_material",
+    ),
+    "decor": (
+        "Dimensions & Finish",
+        "Tell us the approximate height/width, weight, and care tips for {product}.",
+        "e.g. 10 inches tall, ~650g, wipe with dry cloth",
+        "dimensions_material",
+    ),
+}
+
+
+def generate_voice_interview_steps(
+    output: ProductIntelligenceOutput,
+    grounding: Optional[TaxonomyGroundingResult] = None,
+) -> List[VoiceInterviewStep]:
+    """
+    Generate 4 product-adaptive voice interview prompts tailored to the detected craft,
+    using System 2's visual identity, primary material, craft technique, and archetype.
+    """
+    product_name = (output.product_identity.apparent_product or output.ondc_taxonomy.subcategory or "this craft").strip()
+    primary_material = output.materials[0].material_name if output.materials else "crafted material"
+    raw_techniques = output.pattern_and_craft.craft_techniques or []
+    technique = raw_techniques[0].replace("_", " ").strip() if raw_techniques else ""
+    archetype = _classify_product_archetype(output)
+
+    craft_focus = f"{primary_material} and {technique}" if technique else primary_material
+    if archetype == "food":
+        story_q = f"We see {product_name}. What recipe, homemade method, or regional secret makes it special?"
+        story_hint = f"e.g. Traditional sun-dried {product_name}, grandma's spice blend"
+        craft_q = "What key ingredients, oil, or organic sourcing go into preparing each batch?"
+        craft_hint = "e.g. Cold-pressed mustard oil, farm mangoes, no preservatives"
+    elif archetype in ("saree", "apparel", "dhoti", "fabric"):
+        story_q = f"We spotted {product_name} ({craft_focus}). What weaving tradition, motif, or story is behind it?"
+        story_hint = f"e.g. Handwoven in {output.ondc_taxonomy.subcategory} style, takes 5 days on loom"
+        craft_q = f"Confirm the fabric ({primary_material}), weave feel, and any authenticity mark like Handloom/Silk Mark."
+        craft_hint = f"e.g. {primary_material}, natural dyes, Handloom Mark"
+    else:
+        story_q = f"We identified {product_name} ({craft_focus}). What heritage story or crafting time makes this piece unique?"
+        story_hint = f"e.g. Handcrafted {primary_material} heirloom piece, took 3 days to finish"
+        craft_q = f"Verify the {primary_material} build, surface finish, and any workshop/GI seal if applicable."
+        craft_hint = f"e.g. Solid {primary_material}, antique finish, GI cluster craft"
+
+    pack_note = (
+        f" for all {len(output.product_identity.set_contents)} pieces shown"
+        if output.product_identity.composition_type != CompositionType.SINGLE_ITEM
+        and output.product_identity.set_contents
+        else ""
+    )
+
+    spec_title, spec_q_tpl, spec_hint, input_mode = _SPECS_STEP_CONFIG.get(
+        archetype, _SPECS_STEP_CONFIG["decor"]
+    )
+
+    return [
+        VoiceInterviewStep(
+            step_key="story",
+            title_en="Product & Craft Story",
+            question_en=story_q,
+            hint_en=story_hint,
+            input_mode="story",
+        ),
+        VoiceInterviewStep(
+            step_key="craft",
+            title_en="Material & Authenticity",
+            question_en=craft_q,
+            hint_en=craft_hint,
+            input_mode="craft",
+        ),
+        VoiceInterviewStep(
+            step_key="price_stock",
+            title_en="Price & Stock",
+            question_en=f"What price and ready stock count do you want to list{pack_note}?",
+            hint_en="e.g. 850 rupees per unit, 12 pieces ready to ship",
+            input_mode="price_stock",
+        ),
+        VoiceInterviewStep(
+            step_key="specs",
+            title_en=spec_title,
+            question_en=spec_q_tpl.format(product=product_name),
+            hint_en=spec_hint,
+            input_mode=input_mode,
+        ),
+    ]
 

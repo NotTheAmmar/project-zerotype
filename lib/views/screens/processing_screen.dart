@@ -109,14 +109,7 @@ class _ProcessingScreenState extends State<ProcessingScreen>
     final langCtrl = context.read<LanguageController>();
     final sellerProfile = context.read<SellerProfileController>().profile;
 
-    final manualDims = [
-      if (voiceCtrl.manualLength.isNotEmpty || voiceCtrl.manualWidth.isNotEmpty)
-        'Dimensions: ${voiceCtrl.manualLength}x${voiceCtrl.manualWidth} ${voiceCtrl.manualUnit}',
-      if (voiceCtrl.manualWeight.isNotEmpty)
-        'Weight: ${voiceCtrl.manualWeight}${voiceCtrl.manualWeightUnit}',
-      if (voiceCtrl.manualQuantity.isNotEmpty)
-        'Quantity: ${voiceCtrl.manualQuantity}',
-    ].join(', ');
+    final manualDims = voiceCtrl.buildCombinedManualDetails();
 
     final capturedList = captureCtrl.capturedPhotos.isNotEmpty
         ? captureCtrl.capturedPhotos
@@ -134,13 +127,17 @@ class _ProcessingScreenState extends State<ProcessingScreen>
       await catalogCtrl.processCatalog(
         imagePath: primaryImg,
         audioPath: voiceCtrl.audioPath ?? '',
-        audioPaths: voiceCtrl.stepAudioPaths.values.toList(),
+        audioPaths: voiceCtrl.orderedStepAudioPaths,
         galleryImagePaths: additionalGallery,
         manualDimensions: manualDims.isNotEmpty ? manualDims : null,
         catalogId: captureCtrl.pendingCatalogId,
         voiceLanguage: langCtrl.voiceLanguageCode,
         primaryLanguage: langCtrl.primaryLanguageCode,
         secondaryLanguage: langCtrl.secondaryLanguageCode,
+        precomputedCatalogId: captureCtrl.earlyCatalogId,
+        precomputedRawUrl: captureCtrl.earlyRawImageUrl,
+        precomputedStudioUrl: captureCtrl.earlyStudioImageUrl,
+        precomputedSystem2: captureCtrl.earlySystem2Result,
       );
       if (sellerProfile.isComplete && catalogCtrl.currentItem != null) {
         await catalogCtrl.applySellerProfile(sellerProfile);

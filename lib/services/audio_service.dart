@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter_tts/flutter_tts.dart';
@@ -162,42 +160,7 @@ class AudioService {
     }
   }
 
-  /// Plays a base64-encoded WAV/audio returned by Bhashini TTS.
-  /// Decodes and writes to a temp file, then plays it.
-  Future<void> playBase64Audio(String base64Audio) async {
-    if (kIsWeb) {
-      await playFile('data:audio/wav;base64,$base64Audio');
-      return;
-    }
-    final bytes = base64Decode(base64Audio);
-    final dir = await getTemporaryDirectory();
-    final path =
-        '${dir.path}/bhashini_tts_${DateTime.now().millisecondsSinceEpoch}.wav';
-    await File(path).writeAsBytes(bytes);
-    await playFile(path);
-  }
-
   // ── TTS Readback ─────────────────────────────────────────────────────────
-
-  /// Read back complete generated catalog summary in Hindi via TTS.
-  Future<void> speakCatalogSummary({
-    required String? titleHi,
-    required int? fairPrice,
-    required String? category,
-    List<String>? materials,
-    int? laborDays,
-    String? descriptionHi,
-  }) async {
-    final text = _buildReadbackText(
-      titleHi: titleHi,
-      fairPrice: fairPrice,
-      category: category,
-      materials: materials,
-      laborDays: laborDays,
-      descriptionHi: descriptionHi,
-    );
-    await _speakAndWait(text);
-  }
 
   Future<void> stopTts() async {
     await _tts.stop();
@@ -224,15 +187,6 @@ class AudioService {
       await _speakAndWait(text, locale: locale);
     } catch (e) {
       debugPrint('[AudioService] TTS speak error: $e');
-    }
-  }
-
-  /// Speak an error / warning prompt in Hindi
-  Future<void> speakWarning(String hindiText) async {
-    try {
-      await _speakAndWait(hindiText, locale: 'hi-IN');
-    } catch (e) {
-      debugPrint('[AudioService] TTS speakWarning error: $e');
     }
   }
 
@@ -273,37 +227,5 @@ class AudioService {
     await _recorderInstance?.dispose();
     await _playerInstance?.dispose();
     await _ttsInstance?.stop();
-  }
-
-  // ── Private ──────────────────────────────────────────────────────────────
-
-  String _buildReadbackText({
-    required String? titleHi,
-    required int? fairPrice,
-    required String? category,
-    List<String>? materials,
-    int? laborDays,
-    String? descriptionHi,
-  }) {
-    final parts = <String>[];
-    if (titleHi != null && titleHi.isNotEmpty) {
-      parts.add('सामान का नाम: $titleHi।');
-    }
-    if (category != null && category.isNotEmpty) {
-      parts.add('श्रेणी: $category।');
-    }
-    if (materials != null && materials.isNotEmpty) {
-      parts.add('सामग्री: ${materials.join(", ")}।');
-    }
-    if (laborDays != null && laborDays > 0) {
-      parts.add('बनाने में लगे: $laborDays दिन।');
-    }
-    if (fairPrice != null && fairPrice > 0) {
-      parts.add('उचित बिक्री मूल्य: $fairPrice रुपये।');
-    }
-    if (descriptionHi != null && descriptionHi.isNotEmpty) {
-      parts.add('विवरण: $descriptionHi');
-    }
-    return parts.join(' ');
   }
 }

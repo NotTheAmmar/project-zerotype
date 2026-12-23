@@ -26,15 +26,16 @@ System 2: Gemma 4 + SigLIP   + Bhashini NMT -> Device TTS      -> beckn_backend 
    - **Data & ONDC Contract**: In-app screens and catalog cards display in the artisan's chosen language(s), while Supabase PostgreSQL and ONDC (`on_search`) always receive **English (`title_en`, `description_en`) + Hindi (`title_hi`, `description_hi`)**, with `localized_titles` / `localized_descriptions` preserved in JSONB.
 2. **Vision / Camera Modality (Open-Ended Capture)**:
    - Open-ended multi-photo capture (`#1 Main` + optional unlimited additional angles) with grid, hardware torch auto-off on navigation/pause, and fast downscaled Laplacian blur + luminance checks.
-3. **Guided 4-Step Voice Interview (Speech Input)**:
-   - Structured 4-stage guided prompts: (1) Craft Name, (2) Materials & Craft Technique, (3) Selling Price, Raw Cost & Labor Days, (4) Dimensions & Weight (with optional manual dimensions entry).
-   - Open-ended recording (16 kHz Mono WAV, no 15-second limit).
-   - Uses **Groq `whisper-large-v3-turbo` STT + Qwen Structuring + Bhashini NMT (Translation Only) + Device Neural TTS (`FlutterTts`)** across all 23 supported languages.
-4. **Decoupled Cloud Persistence & Dual-GPU AI Server**:
+3. **Product-Adaptive Guided Voice Interview (Speech Input)**:
+   - Immediately after `CaptureScreen`, `CaptureController.startEarlyAnalysis()` begins raw upload, Kaggle BiRefNet studio generation, and System 2 analysis while the seller opens `VoiceScreen`.
+   - When System 2 completes (`voice_prompts`), `VoiceController.applySystem2Adaptation()` updates Step 1–4 questions (translated via Bhashini NMT) and Step 4 manual spec chips (`food_pack`, `saree_length`, `footwear_sizes`, `apparel_sizes`, `vessel_capacity`) while preserving recorded audio clips and falling back cleanly to the default 4-step interview offline.
+   - `ProcessingScreen` reuses precomputed raw/studio/System 2 results from `CaptureController`, transcribes audio with **Groq `whisper-large-v3-turbo` STT**, and synthesizes a rich unified description combining voice story + System 2 visual attributes via Qwen + Bhashini NMT.
+4. **Decoupled Cloud Persistence, SAM 2 Refinement & Dual-GPU AI Server**:
    - **Always-On Beckn Backend (`beckn_backend/` on Render)**: Hosts ONDC Beckn webhooks (`/beckn/*`), catalog CRUD (`/api/v1/bpp/draft`, `/publish`, `/listings`, `/upload-image`), and dual Supabase Storage buckets:
      - `raw-craft-images` — Original camera photos (displayed in-app only with an `Original Raw` badge; **never** sent to ONDC).
-     - `processed-craft-images` — AI-processed BiRefNet studio cutouts & gallery angles (exposed on ONDC `on_search`).
-   - **Optional Kaggle Dual-T4 AI Backend (`ai_backend/` via `KAGGLE_URL`)**: Configured via the green/red GPU status icon. Runs **System 1** (`cuda:0`: BiRefNet-HR FP16 matting, SAM 2 refinement, deterministic polish, $1200 \times 1200$ canvas rendering) and **System 2** (`cuda:1` + `cuda:0`: Gemma 4 12B QAT catalog intelligence, SigLIP ONDC taxonomy grounding & duplicate detection, certification seal extraction, and seller verification MCQs).
+     - `processed-craft-images` — AI-processed BiRefNet / SAM 2-refined studio cutouts & gallery angles (exposed on ONDC `on_search`).
+   - **Optional Kaggle Dual-T4 AI Backend (`ai_backend/` via `KAGGLE_URL`)**: Configured via the green/red GPU status icon. Runs **System 1** (`cuda:0`: BiRefNet-HR FP16 matting, SAM 2.1 multi-pin refinement with GrabCut fallback, deterministic polish, $1200 \times 1200$ canvas rendering) and **System 2** (`cuda:1` + `cuda:0`: Gemma 4 12B QAT catalog intelligence, SigLIP ONDC taxonomy grounding & duplicate detection, certification seal extraction, `voice_prompts`, and seller verification MCQs).
+   - **Interactive SAM 2 Tap Refinement (`Sam2RefinementSheet`)**: Sellers can tap `Refine Cutout` on any draft listing image to place Keep (`+`) and Remove (`-`) pins, Undo, Reset to Automatic Cutout, preview live AI Studio output, and persist refined cutouts to `processed-craft-images`.
    - **Offline Fallback & Deferred Sync**: If Kaggle is offline, drafts and ONDC publishes succeed cleanly via `beckn_backend/`; once Kaggle comes back online, `CatalogController.syncPendingWithBackendAndKaggle()` automatically processes missing studio/gallery photos in the background and syncs them to Supabase.
    - **Clean Deletion**: Deleting a catalog permanently removes both its PostgreSQL/SQLite record and its image objects from both Supabase Storage buckets.
 5. **Tactile Controls & Auditory Readback**:

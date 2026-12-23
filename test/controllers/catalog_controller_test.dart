@@ -42,6 +42,9 @@ class FakeApiService implements ApiService {
     String voiceLanguage = 'hi',
     String primaryLanguage = 'en',
     String? secondaryLanguage = 'hi',
+    String? precomputedRawUrl,
+    String? precomputedStudioUrl,
+    System2StatusResult? precomputedSystem2,
     StageCallback? onStageComplete,
   }) async {
     return CatalogProcessResult(
@@ -251,8 +254,66 @@ class FakeApiService implements ApiService {
                   answers['verify_primary_material']?.toString() ?? 'Chanderi Silk',
             },
           ],
+          if (answers.containsKey('verify_certification_seals'))
+            'text_and_seals': {
+              'certification_seals':
+                  (answers['verify_certification_seals'] is List
+                          ? (answers['verify_certification_seals'] as List)
+                          : [answers['verify_certification_seals']])
+                      .where(
+                        (e) =>
+                            e != null &&
+                            !e.toString().toLowerCase().contains('no certification'),
+                      )
+                      .toList(),
+            },
         },
       );
+
+  @override
+  Future<CutoutRefinementResult?> refineCutout({
+    required String productId,
+    String? sourceRawImagePathOrUrl,
+    List<Sam2TapPin> points = const [],
+    bool resetToAuto = false,
+    String? assetId,
+  }) async {
+    final v = points.length + (resetToAuto ? 0 : 1);
+    return CutoutRefinementResult(
+      catalogId: productId,
+      assetId: assetId ?? 'asset_fake',
+      studioImageUrl:
+          'https://example.com/processed-craft-images/${productId}_refined_$v.webp',
+      rawImageUrl: sourceRawImagePathOrUrl ?? '',
+      methodUsed: resetToAuto ? 'RESET_TO_BIREFNET_AUTO' : 'SAM2_FP16',
+      latencyMs: 95.0,
+    );
+  }
+
+  @override
+  Future<String?> persistStudioPreviewUrl(
+    String previewUrl, {
+    required String catalogId,
+    String imageType = 'studio',
+  }) async =>
+      'https://example.com/processed-craft-images/${catalogId}_${imageType}_saved.webp';
+
+  @override
+  Future<CatalogItem> synthesizeRichDescription({
+    required CatalogItem item,
+    System2StatusResult? system2,
+    List<String> targetLanguages = const [],
+  }) async {
+    final enrichedEn =
+        '${item.descriptionEn ?? ''} ${(system2?.materialNames ?? const []).join(", ")}'.trim();
+    return item.copyWith(
+      descriptionEn: enrichedEn.isNotEmpty ? enrichedEn : item.descriptionEn,
+      localizedDescriptions: {
+        ...item.localizedDescriptions,
+        if (enrichedEn.isNotEmpty) 'en': enrichedEn,
+      },
+    );
+  }
 }
 
 class FakeBhashiniService extends BhashiniService {
@@ -294,16 +355,6 @@ class FakeAudioService extends AudioService {
       pendingSpeakCompleter!.complete();
     }
   }
-
-  @override
-  Future<void> speakCatalogSummary({
-    required String? titleHi,
-    required int? fairPrice,
-    required String? category,
-    List<String>? materials,
-    int? laborDays,
-    String? descriptionHi,
-  }) async {}
 
   @override
   Future<void> stopTts() async {}
@@ -691,6 +742,43 @@ void main() {
         expect(
           controller.currentItem!.craftAttributes?.dimensions,
           equals('Medium Tabletop (6 - 12 in)'),
+        );
+        // Preserves existing voice narrative instead of overwriting with System 2 short caption.
+        expect(
+          controller.currentItem!.descriptionEn,
+          contains('Pure Chanderi silk with zari work'),
+        );
+
+        // Selecting "No Certification Seal" clears previously predicted seals.
+        await controller.submitSystem2VerificationAnswers({
+          'verify_certification_seals': ['No Certification Seal'],
+        });
+        expect(controller.currentItem!.certificationSeals, isEmpty);
+      },
+    );
+
+    test(
+      'SAM 2 refineCutoutInteractive returns preview and saveRefinedCutout persists studio photo',
+      () async {
+        apiService.kaggleHealthy = true;
+        await controller.processCatalog(
+          imagePath: '/tmp/brass_lamp.jpg',
+          audioPath: '/tmp/brass_voice.wav',
+        );
+
+        final res = await controller.refineCutoutInteractive(
+          points: const [Sam2TapPin(normX: 0.4, normY: 0.5, isForeground: true)],
+        );
+        expect(res, isNotNull);
+        expect(res!.studioImageUrl, contains('_refined_'));
+
+        final saved = await controller.saveRefinedCutout(
+          previewUrl: res.studioImageUrl,
+        );
+        expect(saved, isTrue);
+        expect(
+          controller.currentItem!.studioImagePath,
+          contains('studio_saved.webp'),
         );
       },
     );

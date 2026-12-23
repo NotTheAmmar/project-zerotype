@@ -99,11 +99,17 @@ class SigLIPEncoder:
             dtype = torch.float16 if device.startswith("cuda") else torch.float32
             logger.info("Loading SigLIP backbone (%s) on %s (%s)...", self.cfg.model_id, device, dtype)
 
-            self._processor = AutoProcessor.from_pretrained(self.cfg.model_id)
+            cfg_logger = logging.getLogger("transformers.configuration_utils")
+            prev_level = cfg_logger.level
+            cfg_logger.setLevel(logging.ERROR)
             try:
-                self._model = AutoModel.from_pretrained(self.cfg.model_id, dtype=dtype)
-            except TypeError:
-                self._model = AutoModel.from_pretrained(self.cfg.model_id, torch_dtype=dtype)
+                self._processor = AutoProcessor.from_pretrained(self.cfg.model_id)
+                try:
+                    self._model = AutoModel.from_pretrained(self.cfg.model_id, dtype=dtype)
+                except TypeError:
+                    self._model = AutoModel.from_pretrained(self.cfg.model_id, torch_dtype=dtype)
+            finally:
+                cfg_logger.setLevel(prev_level)
             self._model.to(device)
             self._model.eval()
             logger.info("SigLIP loaded cleanly on %s.", device)

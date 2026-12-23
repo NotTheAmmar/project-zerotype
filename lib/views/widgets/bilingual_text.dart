@@ -70,7 +70,14 @@ class BilingualText extends StatelessWidget {
     if (code != 'en' && local != null && local!.trim().isNotEmpty) {
       return local;
     }
-    return english.trim().isNotEmpty ? english : local;
+    if (english.trim().isNotEmpty) return english;
+    if (local != null && local!.trim().isNotEmpty) return local;
+    if (translations != null) {
+      for (final val in translations!.values) {
+        if (val.trim().isNotEmpty) return val.trim();
+      }
+    }
+    return null;
   }
 
   @override
@@ -79,9 +86,14 @@ class BilingualText extends StatelessWidget {
     final primaryCode = langCtrl.primaryLanguageCode;
     final secondaryCode = langCtrl.secondaryLanguageCode;
 
-    final primaryText =
-        _resolveText(langCtrl, primaryCode, allowFallbackToAny: true) ??
-        english;
+    final resolvedPrimary = _resolveText(
+      langCtrl,
+      primaryCode,
+      allowFallbackToAny: true,
+    );
+    final primaryText = (resolvedPrimary != null && resolvedPrimary.trim().isNotEmpty)
+        ? resolvedPrimary
+        : (english.trim().isNotEmpty ? english : (local?.trim() ?? ''));
 
     String? secondaryText;
     if (langCtrl.isBilingual &&

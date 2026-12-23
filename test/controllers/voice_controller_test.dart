@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:project_zerotype/controllers/voice_controller.dart';
+import 'package:project_zerotype/models/system2_models.dart';
 import 'package:project_zerotype/services/audio_service.dart';
 
 class FakeAudioService extends AudioService {
@@ -201,6 +202,81 @@ void main() {
       expect(controller.manualWeightUnit, equals('g'));
       expect(controller.manualUnit, equals('inch'));
       expect(controller.state, equals(VoiceState.idle));
+      expect(controller.isAdaptive, isFalse);
     });
+
+    test(
+      'applySystem2Adaptation updates prompts while keeping recordings and Step 4 chips satisfy completion',
+      () async {
+        await controller.jumpToStep(2);
+        await controller.toggleRecording();
+        await controller.toggleRecording();
+        await controller.jumpToStep(0);
+        await controller.toggleRecording();
+        await controller.toggleRecording();
+
+        // Ordered paths sort step 0 before step 2 regardless of recording order.
+        expect(controller.orderedStepAudioPaths.length, equals(2));
+        expect(controller.stepAudioPaths.keys.toList(), containsAll([0, 2]));
+
+        await controller.applySystem2Adaptation(
+          const System2StatusResult(
+            productId: 'prod_saree_1',
+            status: 'completed',
+            voicePrompts: [
+              VoiceInterviewStep(
+                stepKey: 'story',
+                titleEn: 'Weave Story',
+                questionEn: 'Share the weave story of your Banarasi Saree.',
+                hintEn: 'e.g. Katan silk',
+                inputMode: 'story',
+              ),
+              VoiceInterviewStep(
+                stepKey: 'craft',
+                titleEn: 'Zari & Fabric',
+                questionEn: 'Confirm fabric weave.',
+                hintEn: 'Silk Mark',
+                inputMode: 'craft',
+              ),
+              VoiceInterviewStep(
+                stepKey: 'price_stock',
+                titleEn: 'Price & Stock',
+                questionEn: 'State price and count.',
+                hintEn: 'e.g. 2500',
+                inputMode: 'price_stock',
+              ),
+              VoiceInterviewStep(
+                stepKey: 'specs',
+                titleEn: 'Saree Length & Care',
+                questionEn: 'Select saree length and wash care.',
+                hintEn: '6.2m with blouse piece',
+                inputMode: 'saree_length',
+              ),
+            ],
+            result: {
+              'product_identity': {'apparent_product': 'Banarasi Silk Saree'},
+            },
+          ),
+        );
+
+        expect(controller.isAdaptive, isTrue);
+        expect(controller.adaptedProductName, equals('Banarasi Silk Saree'));
+        expect(controller.steps[3].inputMode, equals('saree_length'));
+        expect(controller.orderedStepAudioPaths.length, equals(2));
+
+        controller.toggleSpecChip('6.2m (With Blouse)');
+        controller.setManualSpecsSummary('Matching unstitched blouse');
+        expect(controller.isStepSatisfied(3), isTrue);
+        expect(
+          controller.buildCombinedManualDetails(),
+          contains('6.2m (With Blouse)'),
+        );
+
+        controller.reset();
+        expect(controller.isAdaptive, isFalse);
+        expect(controller.selectedSpecChips, isEmpty);
+        expect(controller.steps[3].inputMode, equals('dimensions_material'));
+      },
+    );
   });
 }

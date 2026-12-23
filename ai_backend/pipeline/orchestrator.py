@@ -163,11 +163,14 @@ class System1Pipeline:
         asset_id = ingest_res.asset_id
 
         mask_dest = dirs["masks"] / f"{asset_id}_mask.png"
+        auto_mask_dest = dirs["masks"] / f"{asset_id}_auto_mask.png"
         cutout_dest = dirs["cutouts"] / f"{asset_id}_cutout.png"
         market_dest = dirs["marketplace"] / f"{asset_id}_marketplace.webp"
         thumb_dest = dirs["thumbnails"] / f"{asset_id}_thumb.webp"
 
         cv2.imwrite(str(mask_dest), seg_res.mask)
+        # Preserve original automatic mask so interactive refinement can always reset cleanly.
+        cv2.imwrite(str(auto_mask_dest), seg_res.mask)
         cv2.imwrite(str(cutout_dest), polish_res.polished_cutout)
         cv2.imwrite(str(market_dest), render_res.marketplace_image, [cv2.IMWRITE_WEBP_QUALITY, 92])
         cv2.imwrite(str(thumb_dest), render_res.thumbnail_image, [cv2.IMWRITE_WEBP_QUALITY, 85])

@@ -119,11 +119,18 @@ class BiRefNetSegmenter:
         try:
             logger.info(f"Loading BiRefNet from '{repo_or_path}' onto {self.device} (FP16)...")
             from transformers import AutoModelForImageSegmentation
-            self.model = AutoModelForImageSegmentation.from_pretrained(
-                repo_or_path,
-                trust_remote_code=True,
-                torch_dtype=torch.float16
-            ).to(self.device)
+            try:
+                self.model = AutoModelForImageSegmentation.from_pretrained(
+                    repo_or_path,
+                    trust_remote_code=True,
+                    dtype=torch.float16,
+                ).to(self.device)
+            except TypeError:
+                self.model = AutoModelForImageSegmentation.from_pretrained(
+                    repo_or_path,
+                    trust_remote_code=True,
+                    torch_dtype=torch.float16,
+                ).to(self.device)
             self.model.eval()
             logger.info(f"BiRefNet-HR successfully loaded in FP16 on {self.device}.")
             self._warmup()

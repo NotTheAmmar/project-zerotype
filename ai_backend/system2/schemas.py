@@ -218,3 +218,13 @@ class ProductMCQ(BaseModel):
     allow_custom_input: bool = True
     default_option_id: Optional[str] = None
     required: bool = True
+
+
+class VoiceInterviewStep(BaseModel):
+    """Product-tailored guided voice interview prompt for Flutter VoiceScreen."""
+
+    step_key: str
+    title_en: str
+    question_en: str
+    hint_en: str
+    input_mode: str = "generic_craft"

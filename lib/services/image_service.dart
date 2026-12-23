@@ -6,7 +6,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:image/image.dart' as img;
 
 import '../config/constants.dart';
-import 'api_service.dart';
 
 class ImageQualityResult {
   final bool isBlurry;
@@ -101,12 +100,6 @@ class ImageService {
     return xFiles.map((f) => f.path).where((p) => p.isNotEmpty).toList();
   }
 
-  /// Pick a single image from the gallery (convenience wrapper).
-  Future<String?> pickFromGallery() async {
-    final paths = await pickMultipleFromGallery();
-    return paths.isNotEmpty ? paths.first : null;
-  }
-
   /// Quick quality check: blur + low-light detection (runs in a background isolate)
   Future<ImageQualityResult> checkQuality(String imagePath) async {
     if (kIsWeb) {
@@ -120,21 +113,6 @@ class ImageService {
     } catch (_) {
       return const ImageQualityResult(isBlurry: false, isLowLight: false);
     }
-  }
-
-  /// ── Integration point for teammate's BiRefNet model ──
-  /// Sends image to Kaggle Dual-T4 BiRefNet-HR pipeline and returns studio URL.
-  Future<String?> createStudioImage(String rawImagePath) async {
-    try {
-      final api = ApiService();
-      final url = await api.uploadImage(rawImagePath, imageType: 'studio');
-      if (url != null && url.isNotEmpty) {
-        return url;
-      }
-    } catch (e) {
-      debugPrint('[ImageService] BiRefNet studio upload failed: $e');
-    }
-    return null;
   }
 }
 

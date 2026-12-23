@@ -52,9 +52,10 @@ sequenceDiagram
 
 ---
 
-## 4. Open-Ended Capture & Audio Safety Lifecycle
+## 4. Product-Adaptive Capture & Description Synthesis Lifecycle
 
-- **Guided 4-Step Voice Interview**: (1) Craft Name, (2) Materials & Technique, (3) Selling Price, Raw Cost & Labor Days, (4) Dimensions & Weight (paired with optional manual input).
+- **Product-Adaptive 4-Step Voice Interview**: Starts from baseline craft steps (Craft Name, Materials & Craft, Price & Labor, Dimensions & Weight) and automatically adapts mid-interview via System 2 `voice_prompts` (translated with Bhashini NMT) and Step 4 category chips (`food_pack`, `saree_length`, `footwear_sizes`, `apparel_sizes`, `vessel_capacity`) when the GPU backend is online, preserving any already-recorded clips.
+- **Unified Description Synthesis**: Combines the seller's spoken narrative (`voiceTranscript` / Qwen output) with verified System 2 attributes and MCQ updates (`LiveApiService.synthesizeRichDescription`) rather than overwriting voice stories with short visual captions, syncing `localizedTitles` & `localizedDescriptions` to Supabase.
 - **Audio Format**: 16 kHz Mono WAV (`AudioEncoder.wav` on mobile, `AudioEncoder.opus` on web), no 15-second duration cap.
 - **Audio Interruption Safety**: All TTS playback and recording sessions stop immediately when tapping the mic, switching steps, closing modals, or navigating away.
 - **Non-Blocking Publish Confirmation**: Publishing to ONDC immediately updates UI state and shows the confirmation dialog while confirmation TTS plays asynchronously in the user's selected language.
