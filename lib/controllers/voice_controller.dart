@@ -45,6 +45,11 @@ class VoiceController extends ChangeNotifier {
   final Map<int, String> _stepAudioPaths = {};
   final Map<int, String> _stepTranscripts = {};
 
+  // ── Product-Adaptive System 2 Steps ─────────────────────────────────────────
+  List<GuidedVoiceStep> _adaptiveSteps = const [];
+  String? _detectedProductLabel;
+  bool _isLoadingAdaptiveSteps = false;
+
   // ── Manual UI dimensions / ONDC measures ────────────────────────────────────
   String _manualLength = '';
   String _manualWidth = '';
@@ -127,14 +132,70 @@ class VoiceController extends ChangeNotifier {
   List<double> get amplitudeHistory => _amplitudeHistory;
   bool get hasRecording => _audioPath != null || _stepAudioPaths.isNotEmpty;
 
+  /// Active voice interview steps (core 4 steps + any adaptive System 2
+  /// product-specific questions when the GPU server is online).
+  List<GuidedVoiceStep> get activeSteps =>
+      _adaptiveSteps.isNotEmpty ? _adaptiveSteps : guidedSteps;
+
+  /// True when product-specific System 2 questions have been appended.
+  bool get hasAdaptiveSteps => _adaptiveSteps.length > guidedSteps.length;
+
+  /// Optional detected product label from early System 2 analysis.
+  String? get detectedProductLabel => _detectedProductLabel;
+
+  /// True while checking the Kaggle GPU server for adaptive questions.
+  bool get isLoadingAdaptiveSteps => _isLoadingAdaptiveSteps;
+
   int get currentStep => _currentStep;
-  int get totalSteps => guidedSteps.length;
-  GuidedVoiceStep get currentStepData => guidedSteps[_currentStep];
+  int get totalSteps => activeSteps.length;
+  GuidedVoiceStep get currentStepData => activeSteps[_currentStep];
   bool get isFirstStep => _currentStep == 0;
-  bool get isLastStep => _currentStep == guidedSteps.length - 1;
+  bool get isLastStep => _currentStep == activeSteps.length - 1;
   Map<int, String> get stepAudioPaths => _stepAudioPaths;
   Map<int, String> get stepTranscripts => _stepTranscripts;
   bool get isCurrentStepRecorded => _stepAudioPaths.containsKey(_currentStep);
+
+  /// Updates the loading flag shown while probing System 2 early.
+  void setAdaptiveLoading(bool loading) {
+    if (_isLoadingAdaptiveSteps == loading) return;
+    _isLoadingAdaptiveSteps = loading;
+    notifyListeners();
+  }
+
+  /// Appends product-specific [questions] detected by System 2 after the core
+  /// 4-step interview so core ONDC fields are always captured while adapting
+  /// to the photographed product.
+  void setAdaptiveQuestions(
+    List<GuidedVoiceStep> questions, {
+    String? productLabel,
+  }) {
+    _detectedProductLabel = productLabel;
+    if (questions.isEmpty) {
+      _adaptiveSteps = const [];
+    } else {
+      final seenKeys = guidedSteps.map((s) => s.key).toSet();
+      final extras = questions
+          .where((q) => q.key.isNotEmpty && seenKeys.add(q.key))
+          .toList();
+      _adaptiveSteps = [...guidedSteps, ...extras];
+    }
+    if (_currentStep >= activeSteps.length) {
+      _currentStep = activeSteps.length - 1;
+    }
+    _isLoadingAdaptiveSteps = false;
+    notifyListeners();
+  }
+
+  /// Resets any product-adaptive steps back to the default 4-step script.
+  void clearAdaptiveQuestions() {
+    _adaptiveSteps = const [];
+    _detectedProductLabel = null;
+    _isLoadingAdaptiveSteps = false;
+    if (_currentStep >= guidedSteps.length) {
+      _currentStep = guidedSteps.length - 1;
+    }
+    notifyListeners();
+  }
 
   String get manualLength => _manualLength;
   String get manualWidth => _manualWidth;
@@ -182,14 +243,14 @@ class VoiceController extends ChangeNotifier {
   bool get isCurrentStepSatisfied => isStepSatisfied(_currentStep);
 
   bool get areAllStepsSatisfied {
-    for (int i = 0; i < guidedSteps.length; i++) {
+    for (int i = 0; i < activeSteps.length; i++) {
       if (!isStepSatisfied(i)) return false;
     }
     return true;
   }
 
   int get firstIncompleteStep {
-    for (int i = 0; i < guidedSteps.length; i++) {
+    for (int i = 0; i < activeSteps.length; i++) {
       if (!isStepSatisfied(i)) return i;
     }
     return -1;
@@ -220,7 +281,7 @@ class VoiceController extends ChangeNotifier {
     if (_state == VoiceState.recording) {
       await stopRecordingIfActive();
     }
-    if (_currentStep < guidedSteps.length - 1) {
+    if (_currentStep < activeSteps.length - 1) {
       _currentStep++;
       _recordingSeconds = 0;
       _state = VoiceState.idle;
@@ -246,7 +307,7 @@ class VoiceController extends ChangeNotifier {
     if (_state == VoiceState.recording) {
       await stopRecordingIfActive();
     }
-    if (step >= 0 && step < guidedSteps.length) {
+    if (step >= 0 && step < activeSteps.length) {
       _currentStep = step;
       _recordingSeconds = 0;
       _state = VoiceState.idle;
@@ -338,6 +399,9 @@ class VoiceController extends ChangeNotifier {
     _currentStep = 0;
     _stepAudioPaths.clear();
     _stepTranscripts.clear();
+    _adaptiveSteps = const [];
+    _detectedProductLabel = null;
+    _isLoadingAdaptiveSteps = false;
     _manualLength = '';
     _manualWidth = '';
     _manualHeight = '';

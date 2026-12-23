@@ -11,6 +11,8 @@ import '../config/constants.dart';
 import '../models/craft_attributes.dart';
 import '../models/pricing_corridor.dart';
 import '../models/catalog_item.dart';
+import '../models/sam2_refine_models.dart';
+import '../models/seller_profile.dart';
 import '../models/system2_models.dart';
 import 'bhashini_service.dart';
 
@@ -188,6 +190,18 @@ abstract class ApiService {
     required Map<String, dynamic> answers,
   });
 
+  /// Sends a single normalized SAM 2 tap refinement coordinate to `ai_backend`.
+  Future<Sam2RefineResult?> refineCutoutWithSam2({
+    required String jobId,
+    required double normX,
+    required double normY,
+    bool isForeground = true,
+  });
+
+  /// Upserts an artisan [SellerProfile] to the BPP backend `sellers` table.
+  /// Returns `false` gracefully when offline or endpoint is unavailable.
+  Future<bool> upsertSellerProfile(SellerProfile profile);
+
   factory ApiService() => LiveApiService();
 }
 
@@ -276,6 +290,32 @@ class MockApiService implements ApiService {
 
   @override
   Future<bool> isKaggleHealthy() async => false;
+
+  @override
+  Future<Sam2RefineResult?> refineCutoutWithSam2({
+    required String jobId,
+    required double normX,
+    required double normY,
+    bool isForeground = true,
+  }) async {
+    return Sam2RefineResult(
+      jobId: jobId,
+      productId: 'mock_product',
+      status: 'COMPLETED',
+      sellerMessage: 'Edge refined successfully. Ready for seller review.',
+      urls: const {
+        'marketplace': 'https://images.unsplash.com/photo-artisan-mock-studio',
+        'thumbnail': 'https://images.unsplash.com/photo-artisan-mock-thumb',
+      },
+      deltaE00: 1.4,
+      boundaryF1: 0.94,
+      maskIou: 0.98,
+      verified: true,
+    );
+  }
+
+  @override
+  Future<bool> upsertSellerProfile(SellerProfile profile) async => true;
 
   @override
   Future<String?> processImageWithKaggle(
@@ -1906,6 +1946,68 @@ Artisan update instruction:
       debugPrint('[LiveApiService] submitSystem2McqAnswers failed: $e');
     }
     return null;
+  }
+
+  @override
+  Future<Sam2RefineResult?> refineCutoutWithSam2({
+    required String jobId,
+    required double normX,
+    required double normY,
+    bool isForeground = true,
+  }) async {
+    final baseUrl = _system2BaseUrl;
+    if (baseUrl.isEmpty || jobId.isEmpty) return null;
+    try {
+      final uri = Uri.parse('$baseUrl/v1/jobs/$jobId/refine');
+      final response = await http
+          .post(
+            uri,
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'bypass-tunnel-reminder': 'true',
+            },
+            body: jsonEncode({
+              'norm_x': normX.clamp(0.0, 1.0),
+              'norm_y': normY.clamp(0.0, 1.0),
+              'is_foreground': isForeground,
+            }),
+          )
+          .timeout(AppConstants.apiTimeout);
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        return Sam2RefineResult.fromJson(decoded);
+      }
+      debugPrint(
+        '[LiveApiService] refineCutoutWithSam2 HTTP ${response.statusCode}: ${response.body}',
+      );
+    } catch (e) {
+      debugPrint('[LiveApiService] refineCutoutWithSam2 failed: $e');
+    }
+    return null;
+  }
+
+  @override
+  Future<bool> upsertSellerProfile(SellerProfile profile) async {
+    final baseUrl = AppConstants.bppBackendUrl;
+    if (baseUrl.isEmpty) return false;
+    try {
+      final uri = Uri.parse('$baseUrl/api/v1/bpp/sellers');
+      final response = await http
+          .post(
+            uri,
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode(profile.toJson()),
+          )
+          .timeout(const Duration(seconds: 10));
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('[LiveApiService] upsertSellerProfile skipped: $e');
+      return false;
+    }
   }
 
   CatalogProcessResult _buildFallbackProcessResult({

@@ -686,6 +686,7 @@ class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserv
                     ElevatedButton(
                       onPressed: () async {
                         HapticFeedback.mediumImpact();
+                        ctrl.ensurePendingCatalogId();
                         await ctrl.turnOffFlash();
                         if (context.mounted) {
                           Navigator.of(context).pushNamed(AppRoutes.voice);

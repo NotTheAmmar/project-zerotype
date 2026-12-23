@@ -56,6 +56,7 @@ class CatalogItem {
   final List<System2Mcq> verificationQuestions;
   final List<System2DuplicateMatch> duplicateMatches;
   final Map<String, dynamic> catalogSpecs;
+  final String? kaggleJobId;
 
   const CatalogItem({
     required this.id,
@@ -91,6 +92,7 @@ class CatalogItem {
     this.verificationQuestions = const [],
     this.duplicateMatches = const [],
     this.catalogSpecs = const {},
+    this.kaggleJobId,
   });
 
   CatalogItem copyWith({
@@ -127,6 +129,7 @@ class CatalogItem {
     List<System2Mcq>? verificationQuestions,
     List<System2DuplicateMatch>? duplicateMatches,
     Map<String, dynamic>? catalogSpecs,
+    String? kaggleJobId,
   }) {
     return CatalogItem(
       id: id ?? this.id,
@@ -164,6 +167,7 @@ class CatalogItem {
           verificationQuestions ?? this.verificationQuestions,
       duplicateMatches: duplicateMatches ?? this.duplicateMatches,
       catalogSpecs: catalogSpecs ?? this.catalogSpecs,
+      kaggleJobId: kaggleJobId ?? this.kaggleJobId,
     );
   }
 
@@ -218,6 +222,7 @@ class CatalogItem {
         verificationQuestions.map((q) => q.toJson()).toList(),
     'duplicateMatches': duplicateMatches.map((d) => d.toJson()).toList(),
     'catalogSpecs': catalogSpecs,
+    'kaggleJobId': kaggleJobId,
   };
 
   factory CatalogItem.fromJson(Map<String, dynamic> json) => CatalogItem(
@@ -306,6 +311,7 @@ class CatalogItem {
                 json['catalogSpecs'] as Map<String, dynamic>,
               )
             : const {},
+    kaggleJobId: json['kaggleJobId']?.toString(),
   );
 
   factory CatalogItem.fromBppListing(Map<String, dynamic> raw) {

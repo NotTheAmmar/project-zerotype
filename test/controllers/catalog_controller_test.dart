@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:project_zerotype/controllers/catalog_controller.dart';
 import 'package:project_zerotype/models/catalog_item.dart';
 import 'package:project_zerotype/models/pricing_corridor.dart';
+import 'package:project_zerotype/models/sam2_refine_models.dart';
+import 'package:project_zerotype/models/seller_profile.dart';
 import 'package:project_zerotype/models/system2_models.dart';
 import 'package:project_zerotype/services/api_service.dart';
 import 'package:project_zerotype/services/audio_service.dart';
@@ -11,6 +13,17 @@ import 'package:project_zerotype/services/bhashini_service.dart';
 import 'package:project_zerotype/services/storage_service.dart';
 
 class FakeApiService implements ApiService {
+  @override
+  Future<Sam2RefineResult?> refineCutoutWithSam2({
+    required String jobId,
+    required double normX,
+    required double normY,
+    bool isForeground = true,
+  }) async => null;
+
+  @override
+  Future<bool> upsertSellerProfile(SellerProfile profile) async => true;
+
   bool kaggleHealthy = false;
   bool enableSystem2 = false;
   PricingCorridor? lastPublishedPricing;

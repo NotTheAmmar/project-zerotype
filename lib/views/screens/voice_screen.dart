@@ -11,6 +11,7 @@ import '../../config/theme.dart';
 import '../../controllers/capture_controller.dart';
 import '../../controllers/language_controller.dart';
 import '../../controllers/voice_controller.dart';
+import '../../services/api_service.dart';
 import '../../services/audio_service.dart';
 import '../../services/bhashini_service.dart';
 import '../widgets/bilingual_text.dart';
@@ -27,7 +28,9 @@ class VoiceScreen extends StatefulWidget {
 class _VoiceScreenState extends State<VoiceScreen> {
   final BhashiniService _bhashiniService = BhashiniService();
   final AudioService _questionAudio = AudioService();
+  final ApiService _apiService = ApiService();
   int _lastSpokenStep = -1;
+  static const int _maxAdaptiveQuestions = 2;
 
   @override
   void initState() {
@@ -35,8 +38,92 @@ class _VoiceScreenState extends State<VoiceScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _speakCurrentStepQuestion();
+        _loadAdaptiveSystem2Questions();
       }
     });
+  }
+
+  /// Non-blockingly checks whether the optional Kaggle GPU server is online,
+  /// triggers early System 2 analysis for the captured product, translates any
+  /// detected product-specific questions via Bhashini NMT, and appends them to
+  /// [VoiceController]. Falls back silently to the 4-step script when offline.
+  Future<void> _loadAdaptiveSystem2Questions() async {
+    final captureCtrl = context.read<CaptureController>();
+    final voiceCtrl = context.read<VoiceController>();
+    final langCtrl = context.read<LanguageController>();
+    final primaryPhoto = captureCtrl.primaryPhoto;
+    if (primaryPhoto == null || primaryPhoto.isEmpty) return;
+
+    voiceCtrl.setAdaptiveLoading(true);
+    try {
+      final healthy = await _apiService.isKaggleHealthy();
+      if (!healthy || !mounted) {
+        voiceCtrl.setAdaptiveLoading(false);
+        return;
+      }
+
+      final productId = captureCtrl.ensurePendingCatalogId();
+      await _apiService.processImageWithKaggle(
+        primaryPhoto,
+        catalogId: productId,
+        imageType: 'studio',
+      );
+      await _apiService.triggerSystem2Analysis(productId: productId);
+
+      // Brief non-blocking poll for product-specific questions.
+      for (int attempt = 0; attempt < 4; attempt++) {
+        if (!mounted) return;
+        final status = await _apiService.getSystem2Status(productId);
+        if (status != null && status.verificationQuestions.isNotEmpty) {
+          final langCode = langCtrl.primaryLanguageCode;
+          final adaptiveSteps = <GuidedVoiceStep>[];
+          for (final mcq
+              in status.verificationQuestions.take(_maxAdaptiveQuestions)) {
+            final questionEn = mcq.questionText.trim();
+            if (questionEn.isEmpty) continue;
+            String questionLocal = questionEn;
+            if (langCode != 'en' && AppConstants.bhashiniApiKey.isNotEmpty) {
+              try {
+                questionLocal = await _bhashiniService.translate(
+                  questionEn,
+                  sourceLanguage: 'en',
+                  targetLanguage: langCode,
+                );
+              } catch (_) {
+                questionLocal = questionEn;
+              }
+            }
+            adaptiveSteps.add(
+              GuidedVoiceStep(
+                key: 's2_${mcq.questionId}',
+                titleEn: 'Product Detail',
+                titleHi: 'विशेष जानकारी',
+                questionEn: questionEn,
+                questionHi: questionLocal,
+                hintHi: 'माइक दबाकर जवाब बताएं',
+              ),
+            );
+          }
+
+          if (!mounted) return;
+          if (adaptiveSteps.isNotEmpty) {
+            voiceCtrl.setAdaptiveQuestions(
+              adaptiveSteps,
+              productLabel: status.apparentProduct ?? status.ondcCategory,
+            );
+            return;
+          }
+        }
+        if (status != null && status.isTerminal) break;
+        await Future.delayed(const Duration(seconds: 2));
+      }
+    } catch (e) {
+      debugPrint('[VoiceScreen] Adaptive interview probe skipped: $e');
+    } finally {
+      if (mounted) {
+        voiceCtrl.setAdaptiveLoading(false);
+      }
+    }
   }
 
   Future<void> _speakCurrentStepQuestion() async {
@@ -171,6 +258,58 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     ],
                   ),
                 ),
+
+                // ── Adaptive System 2 Status Badge ─────────────────────────
+                if (voiceCtrl.hasAdaptiveSteps ||
+                    voiceCtrl.isLoadingAdaptiveSteps)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.primaryTeal.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            voiceCtrl.hasAdaptiveSteps
+                                ? Icons.auto_awesome_rounded
+                                : Icons.sync_rounded,
+                            size: 13,
+                            color: AppColors.primaryTeal,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              voiceCtrl.hasAdaptiveSteps
+                                  ? AppStrings.pair(
+                                      context,
+                                      en:
+                                          'Adapted for ${voiceCtrl.detectedProductLabel ?? 'your craft'}',
+                                      hi: 'आपके उत्पाद के लिए विशेष प्रश्न जोड़े गए',
+                                    )
+                                  : AppStrings.pair(
+                                      context,
+                                      en: 'Checking AI product questions…',
+                                      hi: 'AI प्रश्न जांचे जा रहे हैं…',
+                                    ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.labelSmall.copyWith(
+                                color: AppColors.primaryTeal,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
 
                 // ── Stepper Progress Indicator ─────────────────────────────
                 Padding(

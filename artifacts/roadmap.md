@@ -12,6 +12,9 @@
   - Manual edit form, conversational AI voice edits (`CatalogController.applyVoiceUpdate`), and full localized string/TTS coverage.
   - System 2 UI integration (`System2IntelligenceSection`): live progress banner, duplicate alert, certification seal & technique pills, and verification MCQs.
   - Background sync (`CatalogController.syncPendingWithBackendAndKaggle`) for offline drafts and deferred Kaggle studio cutouts.
+  - Artisan seller profile & onboarding UI (`SellerProfile`, `SellerProfileController`, `SellerProfileScreen`) persisting locally and posting to `/api/v1/bpp/sellers`.
+  - Interactive SAM 2 tap-refinement UI (`Sam2RefineSheet` launched from `CatalogScreen` studio preview) wired to `POST /v1/jobs/{job_id}/refine`.
+  - Product-adaptive voice interview support (`VoiceController`, `VoiceScreen`, early `CaptureController.ensurePendingCatalogId()` System 2 trigger + Bhashini NMT translation with fallback to the 4-step script when GPU is offline).
 - **Always-On Beckn BPP Backend (`beckn_backend/`)**:
   - FastAPI ONDC BPP endpoints (`/beckn/search` -> async `/on_search`, plus protocol ACK handlers for `select`, `init`, `confirm`, `status`, `issue`).
   - Ed25519 + BLAKE2b-512 ONDC header signing/verification (`app/crypto.py`).
@@ -28,7 +31,5 @@
 ## Next / In Progress
 
 - **Order Lifecycle Implementation (Phase 3)**: Implement full async `on_select`, `on_init`, `on_confirm` (atomic inventory decrement + logistics waybill QR), `on_status`, and `on_issue` callbacks in `beckn_backend/app/routes/beckn_routes.py`.
-- **Artisan Seller Profiles & KYC**: Wire the provisioned `sellers` PostgreSQL table (`beckn_backend/app/db.py`) to an in-app artisan profile/onboarding flow instead of default cluster metadata.
-- **Interactive SAM 2 Tap Refinement UI**: Expose `/v1/jobs/{job_id}/refine` tap-point refinement directly inside the Flutter catalog preview when cutouts need edge touch-ups.
-- **Product-Adaptive Voice Interview (`VoiceScreen`)**: Trigger System 2 earlier (after `CaptureScreen`) when `KAGGLE_URL` is online and translate detected product-specific questions via Bhashini NMT so `VoiceScreen` adapts beyond the fixed 4-step interview (with fallback to the 4-step script when GPU is offline).
+- **Artisan Seller Profiles Backend Endpoint**: Expose `POST /api/v1/bpp/sellers` in `beckn_backend/app/routes/app_routes.py` so the in-app `SellerProfileScreen` syncs directly to the provisioned `sellers` PostgreSQL table.
 - **Live ONDC Staging Registry Certification**: Enable `ENFORCE_INBOUND_AUTH = True` in `beckn_routes.py` after registering Ed25519 keys with the ONDC Pre-Production Registry.

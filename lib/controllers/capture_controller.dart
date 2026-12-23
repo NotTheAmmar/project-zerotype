@@ -1,6 +1,7 @@
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:uuid/uuid.dart';
 
 import '../services/image_service.dart';
 
@@ -26,6 +27,7 @@ class CaptureController extends ChangeNotifier {
   String _detectedCategory =
       'fallback'; // 'pottery' | 'apparel' | 'wood_metal' | 'food' | 'fallback'
   String _detectedStatusLabel = 'अच्छी रोशनी में फोटो लें';
+  String? _pendingCatalogId;
 
   CaptureState get state => _state;
   List<String> get capturedPhotos => List.unmodifiable(_capturedPhotos);
@@ -53,8 +55,17 @@ class CaptureController extends ChangeNotifier {
   String get detectedObject => _detectedObject;
   String get detectedCategory => _detectedCategory;
   String get detectedStatusLabel => _detectedStatusLabel;
+  String? get pendingCatalogId => _pendingCatalogId;
   bool get hasDetectedObject =>
       _detectedObject.isNotEmpty && _detectedCategory != 'fallback';
+
+  /// Returns a stable catalog/product ID for the current capture session so
+  /// early System 2 triggers in `VoiceScreen` and final processing in
+  /// `ProcessingScreen` share the same backend identifier.
+  String ensurePendingCatalogId() {
+    _pendingCatalogId ??= 'craft_${const Uuid().v4().substring(0, 12)}';
+    return _pendingCatalogId!;
+  }
 
   Future<void> initCamera() async {
     await _imageService.initCamera();
@@ -111,6 +122,7 @@ class CaptureController extends ChangeNotifier {
 
   void clearPhotos() {
     _capturedPhotos.clear();
+    _pendingCatalogId = null;
     _clearWarnings();
     HapticFeedback.selectionClick();
     notifyListeners();

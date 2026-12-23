@@ -8,6 +8,8 @@ import 'package:uuid/uuid.dart';
 import '../models/catalog_item.dart';
 import '../models/craft_attributes.dart';
 import '../models/pricing_corridor.dart';
+import '../models/sam2_refine_models.dart';
+import '../models/seller_profile.dart';
 import '../models/system2_models.dart';
 import '../services/api_service.dart';
 import '../services/audio_service.dart';
@@ -298,6 +300,7 @@ class CatalogController extends ChangeNotifier {
     List<String>? audioPaths,
     List<String>? galleryImagePaths,
     String? manualDimensions,
+    String? catalogId,
     String voiceLanguage = 'hi',
     String primaryLanguage = 'en',
     String? secondaryLanguage = 'hi',
@@ -307,7 +310,9 @@ class CatalogController extends ChangeNotifier {
     _publishSuccess = false;
     notifyListeners();
 
-    final catalogId = const Uuid().v4();
+    final resolvedCatalogId = (catalogId != null && catalogId.isNotEmpty)
+        ? catalogId
+        : const Uuid().v4();
 
     try {
       final result = await _apiService.processCatalog(
@@ -316,7 +321,7 @@ class CatalogController extends ChangeNotifier {
         audioPaths: audioPaths,
         galleryImagePaths: galleryImagePaths,
         manualDimensions: manualDimensions,
-        catalogId: catalogId,
+        catalogId: resolvedCatalogId,
         voiceLanguage: voiceLanguage,
         primaryLanguage: primaryLanguage,
         secondaryLanguage: secondaryLanguage,
@@ -340,7 +345,7 @@ class CatalogController extends ChangeNotifier {
       final effectiveCatalogId =
           (result.catalogId != null && result.catalogId!.isNotEmpty)
               ? result.catalogId!
-              : catalogId;
+              : resolvedCatalogId;
 
       var builtItem = CatalogItem(
         id: effectiveCatalogId,
@@ -943,6 +948,50 @@ class CatalogController extends ChangeNotifier {
         .where((w) => w.isNotEmpty)
         .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
         .join(' ');
+  }
+
+  /// Sends a single normalized SAM 2 tap refinement point for the current
+  /// catalog item's [CatalogItem.kaggleJobId] and persists the updated studio
+  /// image URL when returned.
+  Future<Sam2RefineResult?> refineStudioCutout({
+    required double normX,
+    required double normY,
+    bool isForeground = true,
+  }) async {
+    final item = _currentItem;
+    final jobId = item?.kaggleJobId;
+    if (item == null || jobId == null || jobId.isEmpty) return null;
+
+    final result = await _apiService.refineCutoutWithSam2(
+      jobId: jobId,
+      normX: normX,
+      normY: normY,
+      isForeground: isForeground,
+    );
+    if (result != null) {
+      final updatedUrl = result.marketplaceUrl;
+      if (updatedUrl != null && updatedUrl.isNotEmpty) {
+        final updatedItem = item.copyWith(studioImagePath: updatedUrl);
+        await updateCurrentItem(updatedItem);
+      }
+    }
+    return result;
+  }
+
+  /// Applies the seller's onboarding [profile] metadata onto the current item.
+  Future<void> applySellerProfile(SellerProfile profile) async {
+    final item = _currentItem;
+    if (item == null || !profile.isComplete) return;
+    final attrs = (item.craftAttributes ?? const CraftAttributes()).copyWith(
+      artisanName: profile.effectiveName,
+      clusterLocation: profile.effectiveClusterName,
+    );
+    await updateCurrentItem(
+      item.copyWith(
+        craftAttributes: attrs,
+        guildName: profile.effectiveClusterName,
+      ),
+    );
   }
 
   @override

@@ -19,6 +19,7 @@ import '../../services/api_service.dart';
 import '../../services/audio_service.dart';
 import '../../services/bhashini_service.dart';
 import '../widgets/bilingual_text.dart';
+import '../widgets/sam2_refine_sheet.dart';
 import '../widgets/system2_verification_card.dart';
 
 class CatalogScreen extends StatefulWidget {
@@ -1139,6 +1140,71 @@ class _CatalogScreenState extends State<CatalogScreen> {
                       ),
                     ),
                   ),
+
+                  // Bottom Left SAM 2 Edge Refinement Button (studio cutouts only)
+                  if (isShowingStudio && activeImagePath.isNotEmpty)
+                    Positioned(
+                      bottom: 10,
+                      left: 10,
+                      child: Material(
+                        color: AppColors.primaryTeal.withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () {
+                            final catalogCtrl = context
+                                .read<CatalogController>();
+                            showModalBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              backgroundColor: Colors.white,
+                              shape: const RoundedRectangleBorder(
+                                borderRadius: BorderRadius.vertical(
+                                  top: Radius.circular(20),
+                                ),
+                              ),
+                              builder: (_) => Sam2RefineSheet(
+                                imagePath: activeImagePath,
+                                jobId: item.kaggleJobId,
+                                onRefineTap: (normX, normY, isForeground) =>
+                                    catalogCtrl.refineStudioCutout(
+                                      normX: normX,
+                                      normY: normY,
+                                      isForeground: isForeground,
+                                    ),
+                              ),
+                            );
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 5,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.auto_fix_high_rounded,
+                                  color: Colors.white,
+                                  size: 13,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  AppStrings.pair(
+                                    context,
+                                    en: 'Refine Edges',
+                                    hi: 'किनारे सुधारें',
+                                  ),
+                                  style: AppTextStyles.labelSmall.copyWith(
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
 
                   // Bottom Right Counter Chip
                   Positioned(

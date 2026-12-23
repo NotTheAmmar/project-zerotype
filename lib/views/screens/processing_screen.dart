@@ -11,6 +11,7 @@ import '../../config/theme.dart';
 import '../../controllers/capture_controller.dart';
 import '../../controllers/catalog_controller.dart';
 import '../../controllers/language_controller.dart';
+import '../../controllers/seller_profile_controller.dart';
 import '../../controllers/voice_controller.dart';
 
 class ProcessingScreen extends StatefulWidget {
@@ -106,6 +107,7 @@ class _ProcessingScreenState extends State<ProcessingScreen>
     final voiceCtrl = context.read<VoiceController>();
     final catalogCtrl = context.read<CatalogController>();
     final langCtrl = context.read<LanguageController>();
+    final sellerProfile = context.read<SellerProfileController>().profile;
 
     final manualDims = [
       if (voiceCtrl.manualLength.isNotEmpty || voiceCtrl.manualWidth.isNotEmpty)
@@ -135,10 +137,14 @@ class _ProcessingScreenState extends State<ProcessingScreen>
         audioPaths: voiceCtrl.stepAudioPaths.values.toList(),
         galleryImagePaths: additionalGallery,
         manualDimensions: manualDims.isNotEmpty ? manualDims : null,
+        catalogId: captureCtrl.pendingCatalogId,
         voiceLanguage: langCtrl.voiceLanguageCode,
         primaryLanguage: langCtrl.primaryLanguageCode,
         secondaryLanguage: langCtrl.secondaryLanguageCode,
       );
+      if (sellerProfile.isComplete && catalogCtrl.currentItem != null) {
+        await catalogCtrl.applySellerProfile(sellerProfile);
+      }
     } catch (e) {
       debugPrint('[ProcessingScreen] processing error: $e');
     }
