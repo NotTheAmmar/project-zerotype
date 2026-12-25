@@ -7,4 +7,5 @@ class AppRoutes {
   static const String voice = '/voice';
   static const String processing = '/processing';
   static const String catalog = '/catalog';
+  static const String sellerProfile = '/seller-profile';
 }

@@ -9,6 +9,7 @@ import 'views/screens/capture_screen.dart';
 import 'views/screens/catalog_screen.dart';
 import 'views/screens/language_selection_screen.dart';
 import 'views/screens/processing_screen.dart';
+import 'views/screens/seller_profile_screen.dart';
 import 'views/screens/voice_screen.dart';
 
 class BazaarSetuApp extends StatelessWidget {
@@ -33,6 +34,7 @@ class BazaarSetuApp extends StatelessWidget {
         AppRoutes.voice: (_) => const VoiceScreen(),
         AppRoutes.processing: (_) => const ProcessingScreen(),
         AppRoutes.catalog: (_) => const CatalogScreen(),
+        AppRoutes.sellerProfile: (_) => const SellerProfileScreen(),
       },
     );
   }

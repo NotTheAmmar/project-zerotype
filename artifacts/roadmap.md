@@ -15,6 +15,9 @@
   - Unified rich description synthesis (`synthesizeRichDescription`) combining artisan voice narrative with System 2 visual attributes across chosen languages and syncing updates + certification seal clears to Supabase.
   - System 2 UI integration (`System2IntelligenceSection`): live progress banner, duplicate alert, certification seal & technique pills, and verification MCQs.
   - Background sync (`CatalogController.syncPendingWithBackendAndKaggle`) for offline drafts and deferred Kaggle studio cutouts.
+  - Artisan seller profile & onboarding UI (`SellerProfile`, `SellerProfileController`, `SellerProfileScreen`) persisting locally and posting to `/api/v1/bpp/sellers`.
+  - Interactive SAM 2 tap-refinement UI (`Sam2RefineSheet` launched from `CatalogScreen` studio preview) wired to `POST /v1/jobs/{job_id}/refine`.
+  - Product-adaptive voice interview support (`VoiceController`, `VoiceScreen`, early `CaptureController.ensurePendingCatalogId()` System 2 trigger + Bhashini NMT translation with fallback to the 4-step script when GPU is offline).
 - **Always-On Beckn BPP Backend (`beckn_backend/`)**:
   - FastAPI ONDC BPP endpoints (`/beckn/search` -> async `/on_search`, plus protocol ACK handlers for `select`, `init`, `confirm`, `status`, `issue`).
   - Ed25519 + BLAKE2b-512 ONDC header signing/verification (`app/crypto.py`).

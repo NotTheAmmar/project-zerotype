@@ -201,7 +201,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
     );
   }
 
-  // ── Top Header (Profile removed) ───────────────────────────────────────────
+  // ── Top Header ─────────────────────────────────────────────────────────────
   Widget _buildTopHeader(BuildContext context, bool isTablet) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -256,6 +256,36 @@ class _ExploreScreenState extends State<ExploreScreen> {
           ),
           const SizedBox(width: 6),
 
+          // Artisan Seller Profile Button
+          Tooltip(
+            message: AppStrings.pair(
+              context,
+              en: 'Artisan Seller Profile',
+              hi: 'कारीगर प्रोफ़ाइल',
+            ),
+            child: InkWell(
+              onTap: () =>
+                  Navigator.of(context).pushNamed(AppRoutes.sellerProfile),
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryTeal.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: AppColors.primaryTeal.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: const Icon(
+                  Icons.person_outline_rounded,
+                  size: 16,
+                  color: AppColors.primaryTeal,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+
           // Kaggle GPU Server Status Icon Button (Green = connected, Red = offline)
           Tooltip(
             message: _isBackendConnected == true
@@ -279,20 +309,22 @@ class _ExploreScreenState extends State<ExploreScreen> {
               child: Container(
                 padding: const EdgeInsets.all(7),
                 decoration: BoxDecoration(
-                  color: (_isBackendConnected == true
-                          ? AppColors.successGreen
-                          : (_isBackendConnected == false
-                                ? AppColors.alertRed
-                                : AppColors.textSecondary))
-                      .withValues(alpha: 0.12),
+                  color:
+                      (_isBackendConnected == true
+                              ? AppColors.successGreen
+                              : (_isBackendConnected == false
+                                    ? AppColors.alertRed
+                                    : AppColors.textSecondary))
+                          .withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                   border: Border.all(
-                    color: (_isBackendConnected == true
-                            ? AppColors.successGreen
-                            : (_isBackendConnected == false
-                                  ? AppColors.alertRed
-                                  : AppColors.textSecondary))
-                        .withValues(alpha: 0.4),
+                    color:
+                        (_isBackendConnected == true
+                                ? AppColors.successGreen
+                                : (_isBackendConnected == false
+                                      ? AppColors.alertRed
+                                      : AppColors.textSecondary))
+                            .withValues(alpha: 0.4),
                   ),
                 ),
                 child: Icon(
@@ -322,7 +354,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
               },
               borderRadius: BorderRadius.circular(20),
               child: ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: isTablet ? 160 : 88),
+                constraints: BoxConstraints(maxWidth: isTablet ? 116 : 82),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 8,
@@ -569,11 +601,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 onPressed: () => Navigator.pop(ctx),
                 icon: const Icon(Icons.check_rounded, size: 18),
                 label: Text(
-                  AppStrings.pairRead(
-                    context,
-                    en: 'Search Now',
-                    hi: 'खोजें',
-                  ),
+                  AppStrings.pairRead(context, en: 'Search Now', hi: 'खोजें'),
                 ),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryTeal,
@@ -671,11 +699,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
                 ),
                 const SizedBox(width: 4),
                 Text(
-                  AppStrings.pair(
-                    context,
-                    en: 'Refresh',
-                    hi: 'ताज़ा करें',
-                  ),
+                  AppStrings.pair(context, en: 'Refresh', hi: 'ताज़ा करें'),
                   style: AppTextStyles.caption.copyWith(
                     color: AppColors.primaryTeal,
                     fontWeight: FontWeight.w600,
@@ -1185,21 +1209,24 @@ class _ExploreScreenState extends State<ExploreScreen> {
                             const Spacer(),
                             GestureDetector(
                               onTap: () async {
-                                final langCtrl = context.read<LanguageController>();
+                                final langCtrl = context
+                                    .read<LanguageController>();
                                 final locDesc = item
                                     .descriptionFor(langCtrl.voiceLanguageCode)
                                     ?.trim();
                                 final textToSpeak =
                                     (locDesc != null && locDesc.isNotEmpty)
-                                        ? locDesc
-                                        : (item.descriptionHi?.trim().isNotEmpty ==
-                                                  true
-                                              ? item.descriptionHi!
-                                              : (item.descriptionEn ?? ''));
+                                    ? locDesc
+                                    : (item.descriptionHi?.trim().isNotEmpty ==
+                                              true
+                                          ? item.descriptionHi!
+                                          : (item.descriptionEn ?? ''));
                                 if (_isPlayingStory) {
                                   await _audioService.stopAllAudio();
                                   if (modalCtx.mounted) {
-                                    setModalState(() => _isPlayingStory = false);
+                                    setModalState(
+                                      () => _isPlayingStory = false,
+                                    );
                                   }
                                   if (mounted) {
                                     setState(() => _isPlayingStory = false);
@@ -1213,7 +1240,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                     final ttsLang =
                                         (locDesc != null && locDesc.isNotEmpty)
                                         ? langCtrl.voiceLanguageCode
-                                        : (item.descriptionHi?.trim().isNotEmpty ==
+                                        : (item.descriptionHi
+                                                      ?.trim()
+                                                      .isNotEmpty ==
                                                   true
                                               ? 'hi'
                                               : 'en');
@@ -1225,7 +1254,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
                                       locale: locale,
                                     );
                                   } catch (e) {
-                                    debugPrint('[ExploreScreen] Story TTS error: $e');
+                                    debugPrint(
+                                      '[ExploreScreen] Story TTS error: $e',
+                                    );
                                   } finally {
                                     if (modalCtx.mounted) {
                                       setModalState(
