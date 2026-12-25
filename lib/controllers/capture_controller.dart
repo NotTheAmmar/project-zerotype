@@ -32,7 +32,6 @@ class CaptureController extends ChangeNotifier {
   String _detectedCategory =
       'fallback'; // 'pottery' | 'apparel' | 'wood_metal' | 'food' | 'fallback'
   String _detectedStatusLabel = 'अच्छी रोशनी में फोटो लें';
-  String? _pendingCatalogId;
 
   // Early System 1 + System 2 analysis state started right after CaptureScreen -> VoiceScreen
   String? _earlyCatalogId;
@@ -68,7 +67,6 @@ class CaptureController extends ChangeNotifier {
   String get detectedObject => _detectedObject;
   String get detectedCategory => _detectedCategory;
   String get detectedStatusLabel => _detectedStatusLabel;
-  String? get pendingCatalogId => _pendingCatalogId;
   bool get hasDetectedObject =>
       _detectedObject.isNotEmpty && _detectedCategory != 'fallback';
 
@@ -265,7 +263,6 @@ class CaptureController extends ChangeNotifier {
 
   void clearPhotos() {
     _capturedPhotos.clear();
-    _pendingCatalogId = null;
     _clearWarnings();
     resetEarlyAnalysis();
     HapticFeedback.selectionClick();

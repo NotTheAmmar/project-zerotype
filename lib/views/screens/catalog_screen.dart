@@ -19,7 +19,7 @@ import '../../services/api_service.dart';
 import '../../services/audio_service.dart';
 import '../../services/bhashini_service.dart';
 import '../widgets/bilingual_text.dart';
-import '../widgets/sam2_refine_sheet.dart';
+import '../widgets/sam2_refinement_sheet.dart';
 import '../widgets/system2_verification_card.dart';
 
 class CatalogScreen extends StatefulWidget {
@@ -41,6 +41,39 @@ class _CatalogScreenState extends State<CatalogScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _catalogCtrl = context.read<CatalogController>();
+    final langCtrl = context.read<LanguageController>();
+    final langCodes = <String>[
+      langCtrl.primaryLanguageCode,
+      if (langCtrl.secondaryLanguageCode != null &&
+          langCtrl.secondaryLanguageCode!.isNotEmpty)
+        langCtrl.secondaryLanguageCode!,
+    ];
+    _catalogCtrl?.setPreferredLanguages(langCodes);
+
+    final watchedItem = context.watch<CatalogController>().item;
+    if (watchedItem != null) {
+      _syncLocalTrackers(watchedItem);
+    }
+  }
+
+  void _syncLocalTrackers(CatalogItem item) {
+    _quantity = item.availableQuantity;
+    if (_lastItemId != item.id) {
+      _lastItemId = item.id;
+      _selectedThumb = 0;
+      _selectedTier = _inferTier(item.pricing);
+    }
+  }
+
+  String _inferTier(PricingCorridor? p) {
+    if (p == null) return 'fair';
+    if (p.fairPrice == p.floorPrice && p.floorPrice != p.premiumPrice) {
+      return 'floor';
+    }
+    if (p.fairPrice == p.premiumPrice && p.premiumPrice != p.floorPrice) {
+      return 'premium';
+    }
+    return 'fair';
   }
 
   @override
@@ -55,19 +88,10 @@ class _CatalogScreenState extends State<CatalogScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final item = context.read<CatalogController>().currentItem;
       if (item != null && mounted) {
-        final p = item.pricing;
-        String tier = 'fair';
-        if (p != null) {
-          if (p.fairPrice == p.floorPrice && p.floorPrice != p.premiumPrice) {
-            tier = 'floor';
-          } else if (p.fairPrice == p.premiumPrice &&
-              p.premiumPrice != p.floorPrice) {
-            tier = 'premium';
-          }
-        }
         setState(() {
+          _lastItemId = item.id;
           _quantity = item.availableQuantity;
-          _selectedTier = tier;
+          _selectedTier = _inferTier(item.pricing);
         });
       }
     });
@@ -248,15 +272,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
   Widget build(BuildContext context) {
     final catalogCtrl = context.watch<CatalogController>();
     final item = catalogCtrl.item;
-
-    // Sync local UI trackers whenever item changes or is updated externally (e.g. voice/manual edit)
-    if (item != null) {
-      _quantity = item.availableQuantity;
-      if (_lastItemId != item.id) {
-        _lastItemId = item.id;
-        _selectedThumb = 0;
-      }
-    }
 
     if (item == null) {
       return Scaffold(
@@ -880,7 +895,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
               const SizedBox(height: 8),
               _buildNetworkDetailRow(
                 'ONDC Category',
-                '${item.craftAttributes?.category ?? "Craft"} (ONDC:RET12)',
+                '${item.craftAttributes?.category ?? "Craft"} (${item.exportDomainCode ?? item.craftAttributes?.categoryId ?? "ONDC:RET12"})',
               ),
               const SizedBox(height: 8),
               _buildNetworkDetailRow(
@@ -1122,62 +1137,26 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     ),
                   ),
 
-                  // Top Right Heart Button
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.9),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.favorite_border_rounded,
-                        color: AppColors.secondaryTerracotta,
-                        size: 18,
-                      ),
-                    ),
-                  ),
-
-                  // Bottom Left SAM 2 Edge Refinement Button (studio cutouts only)
-                  if (isShowingStudio && activeImagePath.isNotEmpty)
+                  // Bottom Left Refine Cutout Chip (drafts with an image only)
+                  if (item.status == CatalogStatus.draft &&
+                      activeImagePath != null &&
+                      activeImagePath.isNotEmpty)
                     Positioned(
                       bottom: 10,
                       left: 10,
                       child: Material(
-                        color: AppColors.primaryTeal.withValues(alpha: 0.92),
+                        color: Colors.black.withValues(alpha: 0.68),
                         borderRadius: BorderRadius.circular(8),
                         child: InkWell(
                           borderRadius: BorderRadius.circular(8),
-                          onTap: () {
-                            final catalogCtrl = context
-                                .read<CatalogController>();
-                            showModalBottomSheet<void>(
-                              context: context,
-                              isScrollControlled: true,
-                              backgroundColor: Colors.white,
-                              shape: const RoundedRectangleBorder(
-                                borderRadius: BorderRadius.vertical(
-                                  top: Radius.circular(20),
-                                ),
-                              ),
-                              builder: (_) => Sam2RefineSheet(
-                                imagePath: activeImagePath,
-                                jobId: item.kaggleJobId,
-                                onRefineTap: (normX, normY, isForeground) =>
-                                    catalogCtrl.refineStudioCutout(
-                                      normX: normX,
-                                      normY: normY,
-                                      isForeground: isForeground,
-                                    ),
-                              ),
-                            );
-                          },
+                          onTap: () => _openRefineCutoutSheet(
+                            context,
+                            item,
+                            activeImagePath,
+                          ),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
+                              horizontal: 9,
                               vertical: 5,
                             ),
                             child: Row(
@@ -1188,15 +1167,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
                                   color: Colors.white,
                                   size: 13,
                                 ),
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 5),
                                 Text(
                                   AppStrings.pair(
                                     context,
-                                    en: 'Refine Edges',
-                                    hi: 'किनारे सुधारें',
+                                    en: 'Refine Cutout',
+                                    hi: 'कटआउट सुधारें',
                                   ),
                                   style: AppTextStyles.labelSmall.copyWith(
                                     color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
                               ],
@@ -1353,6 +1334,67 @@ class _CatalogScreenState extends State<CatalogScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _openRefineCutoutSheet(
+    BuildContext context,
+    CatalogItem item,
+    String activeImagePath,
+  ) async {
+    final catalogCtrl = context.read<CatalogController>();
+    final galleryIdx = item.galleryImages.indexOf(activeImagePath);
+    final rawGalleryIdx = item.rawGalleryImages.indexOf(activeImagePath);
+
+    final resolvedGalleryIndex = galleryIdx >= 0
+        ? galleryIdx
+        : (rawGalleryIdx >= 0 ? rawGalleryIdx : -1);
+    final String rawSource = resolvedGalleryIndex >= 0 &&
+            resolvedGalleryIndex < item.rawGalleryImages.length
+        ? item.rawGalleryImages[resolvedGalleryIndex]
+        : (item.rawImagePath ?? activeImagePath);
+    final String? studioPreview = resolvedGalleryIndex >= 0 &&
+            resolvedGalleryIndex < item.galleryImages.length
+        ? item.galleryImages[resolvedGalleryIndex]
+        : item.studioImagePath;
+
+    final saved = await showSam2RefinementSheet(
+      context,
+      rawImagePath: rawSource,
+      studioImagePath: studioPreview,
+      onRequestRefine: ({
+        required points,
+        resetToAuto = false,
+        assetId,
+      }) {
+        return catalogCtrl.refineCutoutInteractive(
+          points: points,
+          resetToAuto: resetToAuto,
+          sourceRawImagePathOrUrl: rawSource,
+          assetId: assetId,
+        );
+      },
+      onSaveCutout: (finalPreviewUrl) {
+        return catalogCtrl.saveRefinedCutout(
+          previewUrl: finalPreviewUrl,
+          galleryIndex: resolvedGalleryIndex,
+        );
+      },
+    );
+
+    if (saved == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AppStrings.pair(
+              context,
+              en: 'Studio cutout updated & saved!',
+              hi: 'स्टूडियो कटआउट अपडेट और सेव हो गया!',
+            ),
+          ),
+          backgroundColor: AppColors.primaryTeal,
+        ),
+      );
+    }
   }
 
   // ── 2. Title & Tactile Pricing Card ───────────────────────────────────────
@@ -2318,7 +2360,9 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
           // Bilingual / Multilingual Story description
           BilingualText(
-            english: item.descriptionEn ?? 'Authentic handcrafted product made with traditional techniques and generational artisan skill.',
+            english: (item.descriptionEn?.trim().isNotEmpty == true)
+                ? item.descriptionEn!
+                : 'Authentic handcrafted product made with traditional techniques and generational artisan skill.',
             local: item.descriptionHi,
             translations: item.localizedDescriptions,
             englishStyle: AppTextStyles.body.copyWith(
@@ -2489,9 +2533,17 @@ class _CatalogScreenState extends State<CatalogScreen> {
 
   // ── 4. Meet the Artisan Card ───────────────────────────────────────────────
   Widget _buildMeetArtisanCard(CatalogItem item) {
-    final artisanName = item.craftAttributes?.artisanName ?? 'Savita Patil';
+    final artisanName = item.craftAttributes?.artisanName ?? 'BazaarSetu Artisan';
     final location =
-        item.craftAttributes?.clusterLocation ?? 'Pune, Maharashtra';
+        item.craftAttributes?.clusterLocation ?? 'India Craft Cluster';
+    final category = item.craftAttributes?.category;
+    final technique = item.craftTechnique;
+    final artisanRole = (category != null && category.isNotEmpty)
+        ? '$category Artisan'
+        : 'Verified Craft Artisan';
+    final craftNote = (technique != null && technique.isNotEmpty)
+        ? 'Crafted using $technique techniques at $location.'
+        : 'Handcrafted directly by $artisanName at $location with authentic regional materials.';
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -2587,7 +2639,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                         ),
                       ),
                       Text(
-                        'Traditional Potter & Artisan',
+                        artisanRole,
                         style: AppTextStyles.caption.copyWith(fontSize: 12),
                       ),
                       Row(
@@ -2631,7 +2683,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 ),
                 Expanded(
                   child: Text(
-                    'Made by hand with traditional generational clay techniques. Every diya carries the fragrance of our soil and Diwali prayers.',
+                    craftNote,
                     style: AppTextStyles.body.copyWith(
                       color: AppColors.textPrimary,
                       fontSize: 13,
@@ -2830,80 +2882,6 @@ class _CatalogScreenState extends State<CatalogScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Audio Readback Bar
-          GestureDetector(
-            onTap: () {
-              if (catalogCtrl.isSpeaking) {
-                catalogCtrl.stopReadback();
-              } else {
-                final langCtrl = context.read<LanguageController>();
-                final voiceLang = langCtrl.voiceLanguageCode;
-                catalogCtrl.speakReadback(
-                  languageCode: voiceLang,
-                  ttsLocale: langCtrl.languageByCode(voiceLang).ttsLocale,
-                );
-              }
-            },
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.warmSand),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: catalogCtrl.isSpeaking
-                          ? AppColors.alertRed
-                          : AppColors.primaryTeal,
-                      shape: BoxShape.circle,
-                    ),
-                    child: Icon(
-                      catalogCtrl.isSpeaking
-                          ? Icons.stop_rounded
-                          : Icons.headphones_outlined,
-                      size: 16,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      catalogCtrl.isSpeaking
-                          ? AppStrings.pair(
-                              context,
-                              en: 'Playing... (Tap to stop)',
-                              hi: 'सुनाई दे रहा है... (रोकने के लिए दबाएं)',
-                            )
-                          : AppStrings.pair(
-                              context,
-                              en: 'Listen to audio summary',
-                              hi: 'सुनें: ऑडियो पुष्टि',
-                            ),
-                      style: AppTextStyles.labelSmall.copyWith(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    catalogCtrl.isSpeaking ? 'Stop' : 'Play',
-                    style: AppTextStyles.labelSmall.copyWith(
-                      color: catalogCtrl.isSpeaking
-                          ? AppColors.alertRed
-                          : AppColors.primaryTeal,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
           if (item.status == CatalogStatus.published)
             Row(
               children: [

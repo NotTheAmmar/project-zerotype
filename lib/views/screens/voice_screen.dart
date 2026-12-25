@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -11,7 +12,6 @@ import '../../config/theme.dart';
 import '../../controllers/capture_controller.dart';
 import '../../controllers/language_controller.dart';
 import '../../controllers/voice_controller.dart';
-import '../../services/api_service.dart';
 import '../../services/audio_service.dart';
 import '../../services/bhashini_service.dart';
 import '../widgets/bilingual_text.dart';
@@ -28,102 +28,51 @@ class VoiceScreen extends StatefulWidget {
 class _VoiceScreenState extends State<VoiceScreen> {
   final BhashiniService _bhashiniService = BhashiniService();
   final AudioService _questionAudio = AudioService();
-  final ApiService _apiService = ApiService();
   int _lastSpokenStep = -1;
-  static const int _maxAdaptiveQuestions = 2;
+  String? _adaptedForProductId;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
+        _syncAdaptivePromptsIfReady();
         _speakCurrentStepQuestion();
-        _loadAdaptiveSystem2Questions();
       }
     });
   }
 
-  /// Non-blockingly checks whether the optional Kaggle GPU server is online,
-  /// triggers early System 2 analysis for the captured product, translates any
-  /// detected product-specific questions via Bhashini NMT, and appends them to
-  /// [VoiceController]. Falls back silently to the 4-step script when offline.
-  Future<void> _loadAdaptiveSystem2Questions() async {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncAdaptivePromptsIfReady();
+    });
+  }
+
+  void _syncAdaptivePromptsIfReady() {
     final captureCtrl = context.read<CaptureController>();
+    final s2 = captureCtrl.earlySystem2Result;
+    if (s2 == null || !s2.isCompleted) return;
+    if (_adaptedForProductId == s2.productId) return;
+    _adaptedForProductId = s2.productId;
+
     final voiceCtrl = context.read<VoiceController>();
     final langCtrl = context.read<LanguageController>();
-    final primaryPhoto = captureCtrl.primaryPhoto;
-    if (primaryPhoto == null || primaryPhoto.isEmpty) return;
+    final targets = <String>{
+      langCtrl.primaryLanguageCode,
+      if (langCtrl.secondaryLanguageCode != null &&
+          langCtrl.secondaryLanguageCode!.isNotEmpty)
+        langCtrl.secondaryLanguageCode!,
+    }.toList();
 
-    voiceCtrl.setAdaptiveLoading(true);
-    try {
-      final healthy = await _apiService.isKaggleHealthy();
-      if (!healthy || !mounted) {
-        voiceCtrl.setAdaptiveLoading(false);
-        return;
-      }
-
-      final productId = captureCtrl.ensurePendingCatalogId();
-      await _apiService.processImageWithKaggle(
-        primaryPhoto,
-        catalogId: productId,
-        imageType: 'studio',
-      );
-      await _apiService.triggerSystem2Analysis(productId: productId);
-
-      // Brief non-blocking poll for product-specific questions.
-      for (int attempt = 0; attempt < 4; attempt++) {
-        if (!mounted) return;
-        final status = await _apiService.getSystem2Status(productId);
-        if (status != null && status.verificationQuestions.isNotEmpty) {
-          final langCode = langCtrl.primaryLanguageCode;
-          final adaptiveSteps = <GuidedVoiceStep>[];
-          for (final mcq
-              in status.verificationQuestions.take(_maxAdaptiveQuestions)) {
-            final questionEn = mcq.questionText.trim();
-            if (questionEn.isEmpty) continue;
-            String questionLocal = questionEn;
-            if (langCode != 'en' && AppConstants.bhashiniApiKey.isNotEmpty) {
-              try {
-                questionLocal = await _bhashiniService.translate(
-                  questionEn,
-                  sourceLanguage: 'en',
-                  targetLanguage: langCode,
-                );
-              } catch (_) {
-                questionLocal = questionEn;
-              }
-            }
-            adaptiveSteps.add(
-              GuidedVoiceStep(
-                key: 's2_${mcq.questionId}',
-                titleEn: 'Product Detail',
-                titleHi: 'विशेष जानकारी',
-                questionEn: questionEn,
-                questionHi: questionLocal,
-                hintHi: 'माइक दबाकर जवाब बताएं',
-              ),
-            );
-          }
-
-          if (!mounted) return;
-          if (adaptiveSteps.isNotEmpty) {
-            voiceCtrl.setAdaptiveQuestions(
-              adaptiveSteps,
-              productLabel: status.apparentProduct ?? status.ondcCategory,
-            );
-            return;
-          }
-        }
-        if (status != null && status.isTerminal) break;
-        await Future.delayed(const Duration(seconds: 2));
-      }
-    } catch (e) {
-      debugPrint('[VoiceScreen] Adaptive interview probe skipped: $e');
-    } finally {
-      if (mounted) {
-        voiceCtrl.setAdaptiveLoading(false);
-      }
-    }
+    unawaited(
+      voiceCtrl.applySystem2Adaptation(
+        s2,
+        bhashiniService: _bhashiniService,
+        targetLanguageCodes: targets,
+      ),
+    );
   }
 
   Future<void> _speakCurrentStepQuestion() async {
@@ -137,7 +86,10 @@ class _VoiceScreenState extends State<VoiceScreen> {
     final langCtrl = context.read<LanguageController>();
     final langCode = langCtrl.primaryLanguageCode;
     String question;
-    if (langCode == 'en') {
+    final localizedQ = step.localizedQuestions[langCode]?.trim();
+    if (localizedQ != null && localizedQ.isNotEmpty) {
+      question = localizedQ;
+    } else if (langCode == 'en') {
       question = step.questionEn;
     } else if (langCode == 'hi') {
       question = step.questionHi;
@@ -234,6 +186,14 @@ class _VoiceScreenState extends State<VoiceScreen> {
                               'Step ${voiceCtrl.currentStep + 1} / ${voiceCtrl.totalSteps}: ${step.titleEn}',
                           local:
                               'सवाल ${voiceCtrl.currentStep + 1} / ${voiceCtrl.totalSteps}: ${step.titleHi}',
+                          translations: {
+                            for (final entry in step.localizedTitles.entries)
+                              entry.key:
+                                  'Step ${voiceCtrl.currentStep + 1} / ${voiceCtrl.totalSteps}: ${entry.value}',
+                            if (step.localizedTitles.containsKey('hi'))
+                              'hi':
+                                  'सवाल ${voiceCtrl.currentStep + 1} / ${voiceCtrl.totalSteps}: ${step.localizedTitles['hi']}',
+                          },
                           englishStyle: AppTextStyles.label.copyWith(
                             fontWeight: FontWeight.w700,
                             fontSize: 14,
@@ -258,58 +218,6 @@ class _VoiceScreenState extends State<VoiceScreen> {
                     ],
                   ),
                 ),
-
-                // ── Adaptive System 2 Status Badge ─────────────────────────
-                if (voiceCtrl.hasAdaptiveSteps ||
-                    voiceCtrl.isLoadingAdaptiveSteps)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryTeal.withValues(alpha: 0.10),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            voiceCtrl.hasAdaptiveSteps
-                                ? Icons.auto_awesome_rounded
-                                : Icons.sync_rounded,
-                            size: 13,
-                            color: AppColors.primaryTeal,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              voiceCtrl.hasAdaptiveSteps
-                                  ? AppStrings.pair(
-                                      context,
-                                      en:
-                                          'Adapted for ${voiceCtrl.detectedProductLabel ?? 'your craft'}',
-                                      hi: 'आपके उत्पाद के लिए विशेष प्रश्न जोड़े गए',
-                                    )
-                                  : AppStrings.pair(
-                                      context,
-                                      en: 'Checking AI product questions…',
-                                      hi: 'AI प्रश्न जांचे जा रहे हैं…',
-                                    ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.labelSmall.copyWith(
-                                color: AppColors.primaryTeal,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
 
                 // ── Stepper Progress Indicator ─────────────────────────────
                 Padding(
@@ -488,10 +396,11 @@ class _VoiceScreenState extends State<VoiceScreen> {
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 10),
+                               const SizedBox(height: 10),
                               BilingualText(
                                 english: step.questionEn,
                                 local: step.questionHi,
+                                translations: step.localizedQuestions,
                                 englishStyle: AppTextStyles.label.copyWith(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
@@ -511,9 +420,69 @@ class _VoiceScreenState extends State<VoiceScreen> {
                         ),
                         const SizedBox(height: 18),
 
-                        // ── Dimensions & Size Manual UI (Step 4 only) ───────
-                        if (voiceCtrl.currentStep == 3) ...[
-                          _buildDimensionsManualUi(voiceCtrl),
+                        // ── Product-Adaptive Status Strip ─────────────────
+                        if (captureCtrl.isEarlyAnalyzing || voiceCtrl.isAdaptive)
+                          Container(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: voiceCtrl.isAdaptive
+                                  ? AppColors.primaryContainer.withValues(alpha: 0.65)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: voiceCtrl.isAdaptive
+                                    ? AppColors.primaryTeal.withValues(alpha: 0.35)
+                                    : AppColors.cardBorder,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                if (voiceCtrl.isAdaptive)
+                                  const Icon(
+                                    Icons.auto_awesome_rounded,
+                                    size: 16,
+                                    color: AppColors.primaryTeal,
+                                  )
+                                else
+                                  const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppColors.primaryTeal,
+                                    ),
+                                  ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    voiceCtrl.isAdaptive
+                                        ? AppStrings.pair(
+                                            context,
+                                            en: 'Tailored for ${voiceCtrl.adaptedProductName ?? "your craft"}',
+                                            hi: '${voiceCtrl.adaptedProductName ?? "आपके शिल्प"} के अनुसार सवाल तैयार हैं',
+                                          )
+                                        : AppStrings.pair(
+                                            context,
+                                            en: 'Studying your craft photo to tailor next questions...',
+                                            hi: 'फोटो के अनुसार अगले सवाल तैयार हो रहे हैं...',
+                                          ),
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: AppColors.textPrimary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+
+                        // ── Product-Adaptive Manual UI (Step 4 only) ──────
+                        if (voiceCtrl.currentStep == voiceCtrl.totalSteps - 1) ...[
+                          _buildStep4AdaptiveManualUi(voiceCtrl, step),
                           const SizedBox(height: 18),
                         ],
 
@@ -768,6 +737,107 @@ class _VoiceScreenState extends State<VoiceScreen> {
           ),
         );
       },
+    );
+  }
+
+  static const Map<String, List<String>> _adaptiveSpecChips = {
+    'food_pack': ['100g', '250g', '500g', '1 kg', '3 Months', '6 Months', '12 Months'],
+    'saree_length': [
+      '5.5m (Saree Only)',
+      '6.2m (With Blouse)',
+      '8.2m Nauvari',
+      'Dry Clean Only',
+      'Gentle Hand Wash',
+    ],
+    'footwear_sizes': ['IND/UK 5', 'IND/UK 6', 'IND/UK 7', 'IND/UK 8', 'IND/UK 9', 'IND/UK 10'],
+    'apparel_sizes': ['Free Size', 'S', 'M', 'L', 'XL', 'XXL'],
+    'vessel_capacity': [
+      '< 350 ml',
+      '500 ml - 1.2 L',
+      '1.5 L+',
+      'Food / Water Safe',
+      'Pooja & Decor Only',
+    ],
+  };
+
+  Widget _buildStep4AdaptiveManualUi(
+    VoiceController voiceCtrl,
+    GuidedVoiceStep step,
+  ) {
+    final presetChips = _adaptiveSpecChips[step.inputMode];
+    if (presetChips == null || presetChips.isEmpty) {
+      return _buildDimensionsManualUi(voiceCtrl);
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.tune_rounded,
+                color: AppColors.primaryTeal,
+                size: 18,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  '${step.titleEn} (${AppStrings.pair(context, en: 'Tap or Speak', hi: 'चुनें या बोलें')})',
+                  style: AppTextStyles.label.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: presetChips.map((chip) {
+              final isSel = voiceCtrl.selectedSpecChips.contains(chip);
+              return FilterChip(
+                label: Text(
+                  chip,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: isSel ? Colors.white : AppColors.textPrimary,
+                  ),
+                ),
+                selected: isSel,
+                selectedColor: AppColors.primaryTeal,
+                checkmarkColor: Colors.white,
+                backgroundColor: AppColors.warmCream,
+                onSelected: (_) => voiceCtrl.toggleSpecChip(chip),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            initialValue: voiceCtrl.manualSpecsSummary,
+            decoration: InputDecoration(
+              labelText: AppStrings.pair(
+                context,
+                en: 'Custom spec note (optional)',
+                hi: 'अन्य जानकारी (वैकल्पिक)',
+              ),
+              hintText: step.hintEn.isNotEmpty ? step.hintEn : null,
+              isDense: true,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: voiceCtrl.setManualSpecsSummary,
+          ),
+        ],
+      ),
     );
   }
 

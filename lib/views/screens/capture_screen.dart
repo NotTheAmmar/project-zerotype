@@ -688,7 +688,6 @@ class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserv
                     ElevatedButton(
                       onPressed: () async {
                         HapticFeedback.mediumImpact();
-                        ctrl.ensurePendingCatalogId();
                         await ctrl.turnOffFlash();
                         if (context.mounted) {
                           final api = context.read<CatalogController?>()?.apiService;

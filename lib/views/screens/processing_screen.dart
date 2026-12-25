@@ -107,7 +107,6 @@ class _ProcessingScreenState extends State<ProcessingScreen>
     final voiceCtrl = context.read<VoiceController>();
     final catalogCtrl = context.read<CatalogController>();
     final langCtrl = context.read<LanguageController>();
-    final sellerProfile = context.read<SellerProfileController>().profile;
 
     final manualDims = voiceCtrl.buildCombinedManualDetails();
 
@@ -130,7 +129,6 @@ class _ProcessingScreenState extends State<ProcessingScreen>
         audioPaths: voiceCtrl.orderedStepAudioPaths,
         galleryImagePaths: additionalGallery,
         manualDimensions: manualDims.isNotEmpty ? manualDims : null,
-        catalogId: captureCtrl.pendingCatalogId,
         voiceLanguage: langCtrl.voiceLanguageCode,
         primaryLanguage: langCtrl.primaryLanguageCode,
         secondaryLanguage: langCtrl.secondaryLanguageCode,
@@ -139,8 +137,11 @@ class _ProcessingScreenState extends State<ProcessingScreen>
         precomputedStudioUrl: captureCtrl.earlyStudioImageUrl,
         precomputedSystem2: captureCtrl.earlySystem2Result,
       );
-      if (sellerProfile.isComplete && catalogCtrl.currentItem != null) {
-        await catalogCtrl.applySellerProfile(sellerProfile);
+      if (mounted) {
+        final sellerProfile = context.read<SellerProfileController>().profile;
+        if (sellerProfile.isComplete && catalogCtrl.currentItem != null) {
+          await catalogCtrl.applySellerProfile(sellerProfile);
+        }
       }
     } catch (e) {
       debugPrint('[ProcessingScreen] processing error: $e');

@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../config/constants.dart';
+import '../models/system2_models.dart';
 import '../services/audio_service.dart';
+import '../services/bhashini_service.dart';
 
 enum VoiceState { idle, recording, stopped }
 
@@ -15,6 +17,10 @@ class GuidedVoiceStep {
   final String questionHi;
   final String questionEn;
   final String hintHi;
+  final String hintEn;
+  final String inputMode;
+  final Map<String, String> localizedTitles;
+  final Map<String, String> localizedQuestions;
 
   const GuidedVoiceStep({
     required this.key,
@@ -23,6 +29,10 @@ class GuidedVoiceStep {
     required this.questionHi,
     required this.questionEn,
     required this.hintHi,
+    this.hintEn = '',
+    this.inputMode = 'generic_craft',
+    this.localizedTitles = const {},
+    this.localizedQuestions = const {},
   });
 }
 
@@ -45,11 +55,6 @@ class VoiceController extends ChangeNotifier {
   final Map<int, String> _stepAudioPaths = {};
   final Map<int, String> _stepTranscripts = {};
 
-  // ── Product-Adaptive System 2 Steps ─────────────────────────────────────────
-  List<GuidedVoiceStep> _adaptiveSteps = const [];
-  String? _detectedProductLabel;
-  bool _isLoadingAdaptiveSteps = false;
-
   // ── Manual UI dimensions / ONDC measures ────────────────────────────────────
   String _manualLength = '';
   String _manualWidth = '';
@@ -58,6 +63,13 @@ class VoiceController extends ChangeNotifier {
   String _manualWeight = '';
   String _manualWeightUnit = 'g'; // 'g', 'kg'
   String _manualQuantity = '1 unit';
+  String _manualSpecsSummary = '';
+  final Set<String> _selectedSpecChips = {};
+
+  bool _isAdaptive = false;
+  String? _adaptedProductId;
+  String? _adaptedProductName;
+  late List<GuidedVoiceStep> _steps = List<GuidedVoiceStep>.of(guidedSteps);
 
   static const List<GuidedVoiceStep> guidedSteps = [
     GuidedVoiceStep(
@@ -67,6 +79,8 @@ class VoiceController extends ChangeNotifier {
       questionHi: 'इस सामान का क्या नाम है? (जैसे: चंदेरी सिल्क साड़ी, या पीतल की घंटी)',
       questionEn: 'What is the name and type of this handcrafted product?',
       hintHi: 'माइक दबाकर नाम बताएं',
+      hintEn: 'Tap mic and tell us the craft name',
+      inputMode: 'story',
     ),
     GuidedVoiceStep(
       key: 'material',
@@ -75,6 +89,8 @@ class VoiceController extends ChangeNotifier {
       questionHi: 'यह किस चीज़ से बना है और इसपर क्या खास काम है? (जैसे: रेशम, ज़री का काम, या मिट्टी)',
       questionEn: 'What materials are used and what is the crafting technique?',
       hintHi: 'सामग्री और बनाने का तरीका बताएं',
+      hintEn: 'Mention materials and making process',
+      inputMode: 'craft',
     ),
     GuidedVoiceStep(
       key: 'pricing',
@@ -83,6 +99,8 @@ class VoiceController extends ChangeNotifier {
       questionHi: 'आप इसे कितने में बेचना चाहते हैं, कच्चा माल कितने का पड़ा, और कितने दिन लगे?',
       questionEn: 'What is your selling price, raw material cost, and days of labor to make it?',
       hintHi: 'बेचने की कीमत और लागत बताएं',
+      hintEn: 'Share selling price and material cost',
+      inputMode: 'price_stock',
     ),
     GuidedVoiceStep(
       key: 'dimensions',
@@ -92,6 +110,8 @@ class VoiceController extends ChangeNotifier {
           'इसकी लंबाई-चौड़ाई और वज़न कितना है? (जैसे: 5x5 इंच, और 250 ग्राम)',
       questionEn: 'What are the dimensions and weight? (e.g. 5x5 inches, and 250 grams)',
       hintHi: 'लंबाई, चौड़ाई और वज़न बताएं',
+      hintEn: 'Share dimensions, weight or pack size',
+      inputMode: 'dimensions_material',
     ),
   ];
 
@@ -124,78 +144,37 @@ class VoiceController extends ChangeNotifier {
   }
 
   VoiceState get state => _state;
-  String? get audioPath =>
-      _audioPath ??
-      (_stepAudioPaths.isNotEmpty ? _stepAudioPaths.values.first : null);
+  String? get audioPath {
+    if (_audioPath != null) return _audioPath;
+    final ordered = orderedStepAudioPaths;
+    return ordered.isNotEmpty ? ordered.first : null;
+  }
+
+  /// Step audio recordings sorted strictly by step index `[0..N-1]` so
+  /// Whisper STT labels ("Step 1", "Step 2", ...) stay aligned with steps.
+  List<String> get orderedStepAudioPaths {
+    if (_stepAudioPaths.isEmpty) return const [];
+    final entries = _stepAudioPaths.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return entries.map((e) => e.value).toList();
+  }
+
   int get recordingSeconds => _recordingSeconds;
   bool get isSilent => _isSilent;
   List<double> get amplitudeHistory => _amplitudeHistory;
   bool get hasRecording => _audioPath != null || _stepAudioPaths.isNotEmpty;
 
-  /// Active voice interview steps (core 4 steps + any adaptive System 2
-  /// product-specific questions when the GPU server is online).
-  List<GuidedVoiceStep> get activeSteps =>
-      _adaptiveSteps.isNotEmpty ? _adaptiveSteps : guidedSteps;
-
-  /// True when product-specific System 2 questions have been appended.
-  bool get hasAdaptiveSteps => _adaptiveSteps.length > guidedSteps.length;
-
-  /// Optional detected product label from early System 2 analysis.
-  String? get detectedProductLabel => _detectedProductLabel;
-
-  /// True while checking the Kaggle GPU server for adaptive questions.
-  bool get isLoadingAdaptiveSteps => _isLoadingAdaptiveSteps;
-
   int get currentStep => _currentStep;
-  int get totalSteps => activeSteps.length;
-  GuidedVoiceStep get currentStepData => activeSteps[_currentStep];
+  int get totalSteps => _steps.length;
+  List<GuidedVoiceStep> get steps => List.unmodifiable(_steps);
+  GuidedVoiceStep get currentStepData => _steps[_currentStep];
   bool get isFirstStep => _currentStep == 0;
-  bool get isLastStep => _currentStep == activeSteps.length - 1;
+  bool get isLastStep => _currentStep == _steps.length - 1;
+  bool get isAdaptive => _isAdaptive;
+  String? get adaptedProductName => _adaptedProductName;
   Map<int, String> get stepAudioPaths => _stepAudioPaths;
   Map<int, String> get stepTranscripts => _stepTranscripts;
   bool get isCurrentStepRecorded => _stepAudioPaths.containsKey(_currentStep);
-
-  /// Updates the loading flag shown while probing System 2 early.
-  void setAdaptiveLoading(bool loading) {
-    if (_isLoadingAdaptiveSteps == loading) return;
-    _isLoadingAdaptiveSteps = loading;
-    notifyListeners();
-  }
-
-  /// Appends product-specific [questions] detected by System 2 after the core
-  /// 4-step interview so core ONDC fields are always captured while adapting
-  /// to the photographed product.
-  void setAdaptiveQuestions(
-    List<GuidedVoiceStep> questions, {
-    String? productLabel,
-  }) {
-    _detectedProductLabel = productLabel;
-    if (questions.isEmpty) {
-      _adaptiveSteps = const [];
-    } else {
-      final seenKeys = guidedSteps.map((s) => s.key).toSet();
-      final extras = questions
-          .where((q) => q.key.isNotEmpty && seenKeys.add(q.key))
-          .toList();
-      _adaptiveSteps = [...guidedSteps, ...extras];
-    }
-    if (_currentStep >= activeSteps.length) {
-      _currentStep = activeSteps.length - 1;
-    }
-    _isLoadingAdaptiveSteps = false;
-    notifyListeners();
-  }
-
-  /// Resets any product-adaptive steps back to the default 4-step script.
-  void clearAdaptiveQuestions() {
-    _adaptiveSteps = const [];
-    _detectedProductLabel = null;
-    _isLoadingAdaptiveSteps = false;
-    if (_currentStep >= guidedSteps.length) {
-      _currentStep = guidedSteps.length - 1;
-    }
-    notifyListeners();
-  }
 
   String get manualLength => _manualLength;
   String get manualWidth => _manualWidth;
@@ -204,6 +183,114 @@ class VoiceController extends ChangeNotifier {
   String get manualWeight => _manualWeight;
   String get manualWeightUnit => _manualWeightUnit;
   String get manualQuantity => _manualQuantity;
+  String get manualSpecsSummary => _manualSpecsSummary;
+  Set<String> get selectedSpecChips => Set.unmodifiable(_selectedSpecChips);
+
+  void toggleSpecChip(String label) {
+    if (_selectedSpecChips.contains(label)) {
+      _selectedSpecChips.remove(label);
+    } else {
+      _selectedSpecChips.add(label);
+    }
+    notifyListeners();
+  }
+
+  void setManualSpecsSummary(String val) {
+    _manualSpecsSummary = val;
+    notifyListeners();
+  }
+
+  /// Builds a combined manual specs summary from structured dimensions, weight,
+  /// pack quantity, and any selected product-adaptive spec chips.
+  String buildCombinedManualDetails() {
+    final parts = <String>[
+      if (_manualLength.trim().isNotEmpty || _manualWidth.trim().isNotEmpty)
+        'Dimensions: ${_manualLength.trim()}x${_manualWidth.trim()} $_manualUnit',
+      if (_manualWeight.trim().isNotEmpty)
+        'Weight: ${_manualWeight.trim()}$_manualWeightUnit',
+      if (_selectedSpecChips.isNotEmpty)
+        'Specs: ${_selectedSpecChips.join(', ')}',
+      if (_manualSpecsSummary.trim().isNotEmpty)
+        'Notes: ${_manualSpecsSummary.trim()}',
+      if (_manualQuantity.trim().isNotEmpty) 'Quantity: $_manualQuantity',
+    ];
+    return parts.join(', ');
+  }
+
+  /// Adapts interview prompts dynamically using System 2's visual product detection
+  /// while preserving all already-recorded audio clips and current step position.
+  Future<void> applySystem2Adaptation(
+    System2StatusResult s2, {
+    BhashiniService? bhashiniService,
+    List<String> targetLanguageCodes = const ['hi'],
+  }) async {
+    if (!s2.isCompleted) return;
+    if (_adaptedProductId == s2.productId && _isAdaptive) return;
+
+    if ((s2.apparentProduct?.trim().isNotEmpty ?? false)) {
+      _adaptedProductName = s2.apparentProduct!.trim();
+    }
+    if (s2.voicePrompts.isEmpty) {
+      notifyListeners();
+      return;
+    }
+
+    final translateCodes = <String>{
+      'hi',
+      ...targetLanguageCodes.where((c) => c.isNotEmpty && c != 'en'),
+    }.toList();
+
+    final adapted = <GuidedVoiceStep>[];
+    for (int i = 0; i < s2.voicePrompts.length; i++) {
+      final vp = s2.voicePrompts[i];
+      final fallbackStep = i < guidedSteps.length ? guidedSteps[i] : guidedSteps.last;
+
+      final locTitles = <String, String>{'en': vp.titleEn};
+      final locQuestions = <String, String>{'en': vp.questionEn};
+
+      if (bhashiniService != null && AppConstants.bhashiniApiKey.isNotEmpty) {
+        for (final lang in translateCodes) {
+          try {
+            locTitles[lang] = await bhashiniService.translate(
+              vp.titleEn,
+              sourceLanguage: 'en',
+              targetLanguage: lang,
+            );
+          } catch (_) {}
+          try {
+            locQuestions[lang] = await bhashiniService.translate(
+              vp.questionEn,
+              sourceLanguage: 'en',
+              targetLanguage: lang,
+            );
+          } catch (_) {}
+        }
+      }
+
+      adapted.add(
+        GuidedVoiceStep(
+          key: vp.stepKey,
+          titleEn: vp.titleEn,
+          titleHi: locTitles['hi'] ?? vp.titleEn,
+          questionEn: vp.questionEn,
+          questionHi: locQuestions['hi'] ?? vp.questionEn,
+          hintHi: fallbackStep.hintHi,
+          hintEn: vp.hintEn,
+          inputMode: vp.inputMode,
+          localizedTitles: locTitles,
+          localizedQuestions: locQuestions,
+        ),
+      );
+    }
+
+    _steps = adapted;
+    _isAdaptive = true;
+    _adaptedProductId = s2.productId;
+    if (_currentStep >= _steps.length) {
+      _currentStep = _steps.length - 1;
+    }
+    notifyListeners();
+  }
 
   void setManualDimensions({
     String? length,
@@ -231,11 +318,13 @@ class VoiceController extends ChangeNotifier {
     if (_currentStep == stepIndex && _state == VoiceState.recording) {
       return true;
     }
-    if (stepIndex == 3) {
+    if (stepIndex == _steps.length - 1) {
       final hasDims =
           _manualLength.trim().isNotEmpty && _manualWidth.trim().isNotEmpty;
       final hasWeight = _manualWeight.trim().isNotEmpty;
-      return hasDims || hasWeight;
+      final hasAdaptiveSpecs =
+          _selectedSpecChips.isNotEmpty || _manualSpecsSummary.trim().isNotEmpty;
+      return hasDims || hasWeight || hasAdaptiveSpecs;
     }
     return false;
   }
@@ -243,14 +332,14 @@ class VoiceController extends ChangeNotifier {
   bool get isCurrentStepSatisfied => isStepSatisfied(_currentStep);
 
   bool get areAllStepsSatisfied {
-    for (int i = 0; i < activeSteps.length; i++) {
+    for (int i = 0; i < _steps.length; i++) {
       if (!isStepSatisfied(i)) return false;
     }
     return true;
   }
 
   int get firstIncompleteStep {
-    for (int i = 0; i < activeSteps.length; i++) {
+    for (int i = 0; i < _steps.length; i++) {
       if (!isStepSatisfied(i)) return i;
     }
     return -1;
@@ -281,7 +370,7 @@ class VoiceController extends ChangeNotifier {
     if (_state == VoiceState.recording) {
       await stopRecordingIfActive();
     }
-    if (_currentStep < activeSteps.length - 1) {
+    if (_currentStep < _steps.length - 1) {
       _currentStep++;
       _recordingSeconds = 0;
       _state = VoiceState.idle;
@@ -307,7 +396,7 @@ class VoiceController extends ChangeNotifier {
     if (_state == VoiceState.recording) {
       await stopRecordingIfActive();
     }
-    if (step >= 0 && step < activeSteps.length) {
+    if (step >= 0 && step < _steps.length) {
       _currentStep = step;
       _recordingSeconds = 0;
       _state = VoiceState.idle;
@@ -399,9 +488,6 @@ class VoiceController extends ChangeNotifier {
     _currentStep = 0;
     _stepAudioPaths.clear();
     _stepTranscripts.clear();
-    _adaptiveSteps = const [];
-    _detectedProductLabel = null;
-    _isLoadingAdaptiveSteps = false;
     _manualLength = '';
     _manualWidth = '';
     _manualHeight = '';
@@ -409,6 +495,12 @@ class VoiceController extends ChangeNotifier {
     _manualWeight = '';
     _manualWeightUnit = 'g';
     _manualQuantity = '1 unit';
+    _manualSpecsSummary = '';
+    _selectedSpecChips.clear();
+    _isAdaptive = false;
+    _adaptedProductId = null;
+    _adaptedProductName = null;
+    _steps = List<GuidedVoiceStep>.of(guidedSteps);
     _amplitudeHistory = List.filled(30, 0.0);
     notifyListeners();
   }
