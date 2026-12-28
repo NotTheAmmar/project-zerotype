@@ -11,6 +11,7 @@ import '../../config/theme.dart';
 import '../../controllers/capture_controller.dart';
 import '../../controllers/catalog_controller.dart';
 import '../../controllers/language_controller.dart';
+import '../../controllers/seller_profile_controller.dart';
 import '../../controllers/voice_controller.dart';
 
 class ProcessingScreen extends StatefulWidget {
@@ -136,6 +137,12 @@ class _ProcessingScreenState extends State<ProcessingScreen>
         precomputedStudioUrl: captureCtrl.earlyStudioImageUrl,
         precomputedSystem2: captureCtrl.earlySystem2Result,
       );
+      if (mounted) {
+        final sellerProfile = context.read<SellerProfileController>().profile;
+        if (sellerProfile.isComplete && catalogCtrl.currentItem != null) {
+          await catalogCtrl.applySellerProfile(sellerProfile);
+        }
+      }
     } catch (e) {
       debugPrint('[ProcessingScreen] processing error: $e');
     }

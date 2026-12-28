@@ -11,6 +11,7 @@ import '../config/constants.dart';
 import '../models/craft_attributes.dart';
 import '../models/pricing_corridor.dart';
 import '../models/catalog_item.dart';
+import '../models/seller_profile.dart';
 import '../models/system2_models.dart';
 import 'bhashini_service.dart';
 
@@ -224,6 +225,10 @@ abstract class ApiService {
     required String catalogId,
     String imageType = 'studio',
   });
+
+  /// Upserts an artisan [SellerProfile] to the BPP backend `sellers` table.
+  /// Returns `false` gracefully when offline or endpoint is unavailable.
+  Future<bool> upsertSellerProfile(SellerProfile profile);
 
   factory ApiService() => LiveApiService();
 }
@@ -512,6 +517,9 @@ class MockApiService implements ApiService {
     required String catalogId,
     String imageType = 'studio',
   }) async => previewUrl;
+
+  @override
+  Future<bool> upsertSellerProfile(SellerProfile profile) async => true;
 
   @override
   Future<CatalogItem> synthesizeRichDescription({
@@ -938,6 +946,29 @@ class LiveApiService implements ApiService {
       debugPrint('[LiveApiService] persistStudioPreviewUrl failed: $e');
     }
     return previewUrl;
+  }
+
+  @override
+  Future<bool> upsertSellerProfile(SellerProfile profile) async {
+    final baseUrl = AppConstants.bppBackendUrl;
+    if (baseUrl.isEmpty) return false;
+    try {
+      final uri = Uri.parse('$baseUrl/api/v1/bpp/sellers');
+      final response = await http
+          .post(
+            uri,
+            headers: const {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: jsonEncode(profile.toJson()),
+          )
+          .timeout(const Duration(seconds: 10));
+      return response.statusCode == 200 || response.statusCode == 201;
+    } catch (e) {
+      debugPrint('[LiveApiService] upsertSellerProfile skipped: $e');
+      return false;
+    }
   }
 
   @override

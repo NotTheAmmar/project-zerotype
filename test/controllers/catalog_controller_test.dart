@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:project_zerotype/controllers/catalog_controller.dart';
 import 'package:project_zerotype/models/catalog_item.dart';
 import 'package:project_zerotype/models/pricing_corridor.dart';
+import 'package:project_zerotype/models/seller_profile.dart';
 import 'package:project_zerotype/models/system2_models.dart';
 import 'package:project_zerotype/services/api_service.dart';
 import 'package:project_zerotype/services/audio_service.dart';
@@ -284,6 +285,9 @@ class FakeApiService implements ApiService {
     String imageType = 'studio',
   }) async =>
       'https://example.com/processed-craft-images/${catalogId}_${imageType}_saved.webp';
+
+  @override
+  Future<bool> upsertSellerProfile(SellerProfile profile) async => true;
 
   @override
   Future<CatalogItem> synthesizeRichDescription({

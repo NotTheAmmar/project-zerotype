@@ -9,6 +9,7 @@ import 'controllers/capture_controller.dart';
 import 'controllers/catalog_controller.dart';
 import 'controllers/language_controller.dart';
 import 'controllers/pricing_controller.dart';
+import 'controllers/seller_profile_controller.dart';
 import 'controllers/voice_controller.dart';
 import 'services/api_service.dart';
 import 'services/audio_service.dart';
@@ -33,10 +34,18 @@ void main() async {
   final storageService = StorageService();
   final apiService = ApiService();
 
+  final sellerProfileCtrl = SellerProfileController(
+    storageService: storageService,
+    apiService: apiService,
+    autoLoad: false,
+  );
+  await sellerProfileCtrl.loadProfile();
+
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: languageCtrl),
+        ChangeNotifierProvider.value(value: sellerProfileCtrl),
         ChangeNotifierProvider(
           create: (_) => CaptureController(imageService: imageService),
         ),

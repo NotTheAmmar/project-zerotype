@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../models/catalog_item.dart';
 import '../models/craft_attributes.dart';
 import '../models/pricing_corridor.dart';
+import '../models/seller_profile.dart';
 import '../models/system2_models.dart';
 import '../services/api_service.dart';
 import '../services/audio_service.dart';
@@ -1142,6 +1143,22 @@ class CatalogController extends ChangeNotifier {
         .where((w) => w.isNotEmpty)
         .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
         .join(' ');
+  }
+
+  /// Applies the seller's onboarding [profile] metadata onto the current item.
+  Future<void> applySellerProfile(SellerProfile profile) async {
+    final item = _currentItem;
+    if (item == null || !profile.isComplete) return;
+    final attrs = (item.craftAttributes ?? const CraftAttributes()).copyWith(
+      artisanName: profile.effectiveName,
+      clusterLocation: profile.effectiveClusterName,
+    );
+    await updateCurrentItem(
+      item.copyWith(
+        craftAttributes: attrs,
+        guildName: profile.effectiveClusterName,
+      ),
+    );
   }
 
   @override
